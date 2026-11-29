@@ -31,7 +31,6 @@ An empty `BOOTSTRAP_OTP` disables bootstrap when the other credentials are valid
 With Docker:
 
 ```sh
-docker compose build
 docker compose run --rm --no-deps push /usr/local/bin/pushie genkeys
 ```
 
@@ -278,11 +277,20 @@ GOOS=windows GOARCH=amd64 sh scripts/build-cli.sh
 
 ## Updates
 
-Back up data and `.env`, then rebuild and recreate the service:
+Back up data and `.env`, then set `PUSHIE_IMAGE_TAG` in `.env` to the release
+version without its leading `v`. Pull the image and recreate the service:
 
 ```sh
-docker compose build
-docker compose up -d --no-build push
+docker compose pull push
+docker compose up -d push
+```
+
+For installations built from source, update the checkout and use the build
+Compose file:
+
+```sh
+sh scripts/build-docker.sh
+docker compose -f deploy/compose.build.yaml up -d --no-build push
 ```
 
 Each scripted server build gets a new UTC version. The UI checks for updates

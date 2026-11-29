@@ -1,12 +1,10 @@
 services:
   push:
-    build:
-      context: .
-      # Re-run compilation even when source is unchanged, assigning a new build number.
-      no_cache: true
+    image: ghcr.io/malwikl/pushie:${PUSHIE_IMAGE_TAG:-1.0.1}
     restart: unless-stopped
     env_file: .env
     environment:
+      ADDR: ":8099"
       DB_PATH: /data/webpush.sqlite
     container_name: pushie
     ports:

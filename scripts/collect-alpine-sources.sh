@@ -5,6 +5,9 @@ database=$1
 destination=$2
 mkdir -p "$destination"
 destination=$(realpath "$destination")
+alpine_release=$(cut -d. -f1,2 /etc/alpine-release)
+# Prefer the official Alpine mirror; abuild falls back to the recipe URL.
+export DISTFILES_MIRROR="https://distfiles.alpinelinux.org/distfiles/v$alpine_release"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -42,7 +45,7 @@ while read -r origin commit; do
     tar -xf "$work/package.tar" -C "$work/recipes/$origin-$commit"
     (
         cd "$work/recipes/$origin-$commit/main/$origin"
-        abuild -F -s "$package/distfiles" fetch verify
+        abuild -F -s "$package/distfiles" verify
     )
     if [ "$origin" = openssl ]; then
         # OpenSSL is Apache-licensed. Bundle its notices without the source tarball.

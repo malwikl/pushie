@@ -19,14 +19,15 @@ Self-hosted Web Push with passkeys, topics, a personal inbox, and a remote CLI.
 ## Quick start
 
 Requires Docker Compose, a public HTTPS domain, and a reverse proxy.
-Run commands from the project root.
+Run commands from the project root. The example `compose.yaml` pulls the
+published GHCR image. Set `PUSHIE_IMAGE_TAG` in `.env` to use a different release.
 
 ```sh
 cp .env.example .env
 chmod 600 .env
 mkdir -p shared-data
 sudo chown 100:101 shared-data
-docker compose build
+docker compose pull push
 ```
 
 Set `ORIGIN` and the contact email in `VAPID_SUBJECT` in `.env`.
@@ -80,6 +81,14 @@ sh scripts/build-all.sh      # All builds
 (cd src && go test -race ./...)
 (cd src && go vet ./...)
 node --test src/tests/*.cjs
+```
+
+To run the Docker image built from source, configure `.env` and `shared-data/`
+as shown above, then use the build Compose file:
+
+```sh
+sh scripts/build-docker.sh
+docker compose -f deploy/compose.build.yaml up -d --no-build push
 ```
 
 For local startup, configure `.env`, then run from the project root:
