@@ -1,0 +1,287 @@
+name: Publish Docker image
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Existing semantic version tag, including the v prefix
+        required: true
+        type: string
+      rebuild_existing:
+        description: Allow replacing an image already published with this version
+        required: true
+        default: false
+        type: boolean
+      update_latest:
+        description: Move latest when this is the newest published stable release
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pushie-image-publish
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      rebuild_existing: ${{ steps.version.outputs.rebuild_existing }}
+      update_latest: ${{ steps.version.outputs.update_latest }}
+      source_sha: ${{ steps.version.outputs.source_sha }}
+    steps:
+      - name: Validate publication version
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_REBUILD: ${{ inputs.rebuild_existing }}
+          INPUT_UPDATE_LATEST: ${{ inputs.update_latest }}
+          REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == release ]]; then
+            version="$RELEASE_TAG"
+            rebuild=false
+            update_latest=true
+          else
+            version="$INPUT_VERSION"
+            rebuild="$INPUT_REBUILD"
+            update_latest="$INPUT_UPDATE_LATEST"
+          fi
+
+          if [[ ! "$version" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.[1-9][0-9]*)?$ ]]; then
+            echo "Version must use vMAJOR.MINOR.PATCH with an optional -alpha.N, -beta.N, or -rc.N suffix." >&2
+            exit 1
+          fi
+          if [[ "$EVENT_NAME" == release && "$RELEASE_PRERELEASE" == false && "$version" == *-* ]]; then
+            echo "A stable GitHub release cannot use a prerelease version tag." >&2
+            exit 1
+          fi
+          if [[ "$EVENT_NAME" == release && "$RELEASE_PRERELEASE" == true && "$version" != *-* ]]; then
+            echo "A GitHub prerelease must use a prerelease version tag." >&2
+            exit 1
+          fi
+          if [[ "$EVENT_NAME" == workflow_dispatch && "$update_latest" == true && "$version" == *-* ]]; then
+            echo "A prerelease cannot update latest." >&2
+            exit 1
+          fi
+
+          object="$(gh api "repos/$REPOSITORY/git/ref/tags/$version" --jq '.object | [.type, .sha] | @tsv')"
+          read -r object_type source_sha <<< "$object"
+          while [[ "$object_type" == tag ]]; do
+            object="$(gh api "repos/$REPOSITORY/git/tags/$source_sha" --jq '.object | [.type, .sha] | @tsv')"
+            read -r object_type source_sha <<< "$object"
+          done
+          if [[ "$object_type" != commit || ! "$source_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "The version tag must resolve to a commit." >&2
+            exit 1
+          fi
+          if [[ "$EVENT_NAME" == release && "$GITHUB_SHA" != "$source_sha" ]]; then
+            echo "Release event commit does not match the selected version tag." >&2
+            exit 1
+          fi
+
+          echo "version=${version#v}" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == *-* ]]; then echo "prerelease=true" >> "$GITHUB_OUTPUT"; else echo "prerelease=false" >> "$GITHUB_OUTPUT"; fi
+          echo "rebuild_existing=$rebuild" >> "$GITHUB_OUTPUT"
+          echo "update_latest=$update_latest" >> "$GITHUB_OUTPUT"
+          echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: validate
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/go.mod
+          cache-dependency-path: src/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run Go tests and vet
+        working-directory: src
+        run: |
+          go test -race ./...
+          go vet ./...
+      - name: Run JavaScript tests
+        run: node --test src/tests/*.cjs
+      - name: Cross-compile Linux server and CLI
+        working-directory: src
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+        run: |
+          for arch in amd64 arm64; do
+            GOARCH="$arch" go build -mod=readonly -trimpath -o "$RUNNER_TEMP/pushie-$arch" .
+            GOARCH="$arch" go build -mod=readonly -trimpath -o "$RUNNER_TEMP/pushiectl-$arch" ./cmd/pushiectl
+          done
+      - name: Build and smoke-test the container
+        run: |
+          docker build --tag pushie:smoke .
+          keys="$(docker run --rm pushie:smoke /usr/local/bin/pushie genkeys)"
+          VAPID_PUBLIC_KEY="$(sed -n 's/^VAPID_PUBLIC_KEY=//p' <<< "$keys")"
+          VAPID_PRIVATE_KEY="$(sed -n 's/^VAPID_PRIVATE_KEY=//p' <<< "$keys")"
+          [[ -n "$VAPID_PUBLIC_KEY" && -n "$VAPID_PRIVATE_KEY" ]]
+          export VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY
+          SEND_TOKEN="$(openssl rand -hex 32)"
+          ADMIN_TOKEN="$(openssl rand -hex 32)"
+          export SEND_TOKEN ADMIN_TOKEN
+
+          docker run --detach --name pushie-smoke --publish 127.0.0.1:18099:8099 \
+            --env VAPID_PUBLIC_KEY --env VAPID_PRIVATE_KEY --env SEND_TOKEN --env ADMIN_TOKEN \
+            --env ORIGIN=http://localhost:18099 --env VAPID_SUBJECT=mailto:smoke@example.com pushie:smoke
+          cleanup() {
+            if [[ "$1" != 0 ]]; then docker logs pushie-smoke >&2 || true; fi
+            docker rm --force pushie-smoke >/dev/null || true
+          }
+          trap 'cleanup "$?"' EXIT
+
+          for attempt in {1..30}; do
+            if response="$(curl --fail --silent --max-time 2 http://127.0.0.1:18099/healthz)" && [[ "$response" == ok ]]; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Pushie did not return the expected health response." >&2
+          exit 1
+
+  publish:
+    needs: [validate, test]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.source_sha }}
+          persist-credentials: false
+      - name: Set image name
+        id: image
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: echo "name=ghcr.io/${REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Protect existing version tags
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          REBUILD: ${{ needs.validate.outputs.rebuild_existing }}
+        run: |
+          set -euo pipefail
+          if result="$(docker buildx imagetools inspect "$IMAGE:$VERSION" 2>&1)"; then
+            if [[ "$REBUILD" != true ]]; then
+              echo "Image tag $VERSION already exists. Use the explicit rebuild override to replace it." >&2
+              exit 1
+            fi
+          elif ! grep -Eiq 'manifest unknown|name unknown|: not found$' <<< "$result"; then
+            printf 'Could not verify whether the version tag exists: %s\n' "$result" >&2
+            exit 1
+          fi
+      - name: Determine whether latest should move
+        id: latest
+        if: needs.validate.outputs.prerelease == 'false'
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          ALLOW_UPDATE: ${{ needs.validate.outputs.update_latest }}
+          REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo 'update=false' >> "$GITHUB_OUTPUT"
+          [[ "$ALLOW_UPDATE" == true ]] || exit 0
+
+          latest_stable="$(gh api "repos/$REPOSITORY/releases?per_page=100" --paginate --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name | select(test("^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"))' | sort -V | tail -n1)"
+          if [[ "$latest_stable" != "v$VERSION" ]]; then
+            echo "latest remains unchanged because $VERSION is not the newest stable published release ($latest_stable)."
+            exit 0
+          fi
+          if result="$(docker buildx imagetools inspect "$IMAGE:latest" 2>&1)"; then
+            docker pull --platform linux/amd64 "$IMAGE:latest" >/dev/null
+            current="$(docker image inspect "$IMAGE:latest" --format '{{ index .Config.Labels "org.opencontainers.image.version" }}')"
+            if [[ ! "$current" =~ ^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.[1-9][0-9]*)?$ ]]; then
+              echo "latest has no comparable OCI version label. Skipping promotion."
+              exit 0
+            fi
+            current="${current#v}"
+            current="${current%%-*}"
+            if [[ "$(printf '%s\n' "$current" "$VERSION" | sort -V | tail -n1)" != "$VERSION" ]]; then
+              echo "latest currently points to a newer version ($current)."
+              exit 0
+            fi
+          elif ! grep -Eiq 'manifest unknown|name unknown|: not found$' <<< "$result"; then
+            printf 'Could not verify the current latest tag: %s\n' "$result" >&2
+            exit 1
+          fi
+          echo 'update=true' >> "$GITHUB_OUTPUT"
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ${{ steps.image.outputs.name }}
+          flavor: latest=false
+          tags: |
+            type=raw,value=${{ needs.validate.outputs.version }}
+            type=raw,value=latest,enable=${{ steps.latest.outputs.update == 'true' }}
+          labels: |
+            org.opencontainers.image.title=Pushie
+            org.opencontainers.image.description=Self-hosted Web Push with passkeys, topics, and a personal inbox
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.revision=${{ needs.validate.outputs.source_sha }}
+            org.opencontainers.image.version=${{ needs.validate.outputs.version }}
+      - uses: docker/build-push-action@v6
+        id: build
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Publish workflow summary
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          SHA: ${{ needs.validate.outputs.source_sha }}
+          PLATFORMS: linux/amd64, linux/arm64
+          LATEST: ${{ steps.latest.outputs.update }}
+          PRERELEASE: ${{ needs.validate.outputs.prerelease }}
+        run: |
+          {
+            printf '## Pushie container published\n\n'
+            printf -- '- Image: `%s:%s`\n' "$IMAGE" "$VERSION"
+            if [[ "$LATEST" == true ]]; then
+              printf -- '- Stable alias: `%s:latest`\n' "$IMAGE"
+            fi
+            printf -- '- Digest: `%s`\n' "$DIGEST"
+            printf -- '- Source commit: `%s`\n' "$SHA"
+            printf -- '- Platforms: `%s`\n' "$PLATFORMS"
+            printf -- '- Prerelease: `%s`\n' "$PRERELEASE"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -9,4 +9,7 @@ if [ "${GOOS:-$(go env GOOS)}" = windows ]; then
     pushie_cli_suffix=.exe
 fi
 go build -mod=readonly -buildvcs=false -trimpath -o "../bin/pushiectl${pushie_cli_suffix}" ./cmd/pushiectl
+notices="../bin/pushiectl${pushie_cli_suffix}-licenses"
+sh ../scripts/collect-go-licenses.sh "$notices/licenses" ./cmd/pushiectl
+cp ../LICENSE ../THIRD_PARTY_NOTICES.md "$notices/"
 printf 'Built bin/pushiectl%s\n' "$pushie_cli_suffix"

@@ -101,3 +101,9 @@ set +a
 
 Source lives in `src/`. Docker stores data in `shared-data/`, mounted at `/data`.
 Credentials, databases, and local build outputs are excluded from Git.
+
+## License
+
+Pushie is available under the [MIT License](LICENSE). See
+[Third-party notices](THIRD_PARTY_NOTICES.md) for the licenses and source
+included with the binaries and container image.
