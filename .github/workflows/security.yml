@@ -30,4 +30,31 @@ jobs:
         env:
           CGO_ENABLED: "0"
           GOFLAGS: "-mod=readonly"
-        run: govulncheck ./...
+        run: govulncheck -scan module
+
+  container-vulnerabilities:
+    name: Container vulnerability scan (${{ matrix.stage }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: [builder, alpine-sources, final]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build image
+        env:
+          STAGE: ${{ matrix.stage }}
+        run: |
+          args=()
+          if [[ "$STAGE" != final ]]; then
+            args+=(--target "$STAGE")
+          fi
+          docker build --pull "${args[@]}" --tag dependency-audit:local .
+      - name: Scan image packages
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: dependency-audit:local
+          output-format: table
+          severity-cutoff: negligible
