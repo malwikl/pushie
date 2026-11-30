@@ -116,3 +116,9 @@ Credentials, databases, and local build outputs are excluded from Git.
 Pushie is available under the [MIT License](LICENSE). See
 [Third-party notices](THIRD_PARTY_NOTICES.md) for the licenses and source
 included with the binaries and container image.
+
+### Release vulnerability checks
+
+The image publishing workflow scans the exact amd64 and arm64 images before pushing the release tags. The automatic Grype gate blocks High and Critical vulnerabilities with a known fix. GitHub Actions retains the full report and a separate list of findings without a known fix.
+
+Review unpatched findings before releasing. To block a release on a known unpatched vulnerability, add its CVE or GHSA ID to the repository Actions variable `BLOCKED_UNPATCHED_CVES`. Use spaces or commas to separate multiple IDs.

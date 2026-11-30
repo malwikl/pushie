@@ -52,9 +52,25 @@ jobs:
             args+=(--target "$STAGE")
           fi
           docker build --pull "${args[@]}" --tag dependency-audit:local .
-      - name: Scan image packages
-        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+      - uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        id: grype
         with:
-          image: dependency-audit:local
-          output-format: table
-          severity-cutoff: negligible
+          grype-version: v0.122.1
+      - name: Report all image vulnerabilities
+        env:
+          GRYPE: ${{ steps.grype.outputs.cmd }}
+        run: |
+          mkdir -p vulnerability-reports
+          "$GRYPE" docker:dependency-audit:local -o json > vulnerability-reports/full.json
+          jq '.matches | map(select(.vulnerability.fix.state != "fixed"))' \
+            vulnerability-reports/full.json > vulnerability-reports/unpatched.json
+      - name: Retain vulnerability reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: grype-${{ matrix.stage }}
+          path: vulnerability-reports/
+          if-no-files-found: error
+      - name: Flag findings for scheduled security notifications
+        if: github.event_name == 'schedule'
+        run: jq -e '.matches | length == 0' vulnerability-reports/full.json
