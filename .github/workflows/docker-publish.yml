@@ -254,21 +254,88 @@ jobs:
             org.opencontainers.image.revision=${{ needs.validate.outputs.source_sha }}
             org.opencontainers.image.version=${{ needs.validate.outputs.version }}
       - uses: docker/build-push-action@v7
-        id: build
         with:
           context: .
           file: Dockerfile
           platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          pull: true
+          outputs: type=oci,dest=${{ runner.temp }}/release-image,tar=false
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        id: grype
+        with:
+          grype-version: v0.122.1
+      - name: Report all release image vulnerabilities
+        env:
+          GRYPE: ${{ steps.grype.outputs.cmd }}
+        run: |
+          mkdir -p vulnerability-reports
+          result=0
+          for arch in amd64 arm64; do
+            if "$GRYPE" "oci-dir:$RUNNER_TEMP/release-image" --platform "linux/$arch" -o json > "vulnerability-reports/full-$arch.json"; then
+              jq '.matches | map(select(.vulnerability.fix.state != "fixed"))' \
+                "vulnerability-reports/full-$arch.json" > "vulnerability-reports/unpatched-$arch.json" || result=1
+            else
+              result=1
+            fi
+          done
+          exit "$result"
+      - name: Retain vulnerability reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: grype-release-${{ needs.validate.outputs.version }}
+          path: vulnerability-reports/
+          if-no-files-found: error
+      - name: Block release on fixable High or Critical vulnerabilities
+        env:
+          GRYPE: ${{ steps.grype.outputs.cmd }}
+        run: |
+          result=0
+          for arch in amd64 arm64; do
+            echo "Checking linux/$arch"
+            "$GRYPE" "oci-dir:$RUNNER_TEMP/release-image" --platform "linux/$arch" --only-fixed --fail-on high || result=1
+          done
+          exit "$result"
+      - name: Block release on designated unpatched advisories
+        if: vars.BLOCKED_UNPATCHED_CVES != ''
+        env:
+          BLOCKED_UNPATCHED_CVES: ${{ vars.BLOCKED_UNPATCHED_CVES }}
+        run: |
+          for arch in amd64 arm64; do
+            jq -e --arg blocked "$BLOCKED_UNPATCHED_CVES" '
+              ($blocked | ascii_upcase | [splits("[,;[:space:]]+")]) as $ids
+              | [.matches[]
+                 | select(.vulnerability.fix.state != "fixed")
+                 | select(any([.vulnerability.id, .relatedVulnerabilities[]?.id][];
+                              . as $id | $ids | index($id)))]
+              | if length == 0 then true else
+                  error("Release blocked by unpatched advisories: " + (map(.vulnerability.id) | unique | join(", ")))
+                end
+            ' "vulnerability-reports/full-$arch.json"
+          done
+      - name: Publish scanned image
+        id: publish-image
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          if ! command -v skopeo >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y skopeo
+          fi
+          for tag in $TAGS; do
+            skopeo copy --all --preserve-digests --digestfile "$RUNNER_TEMP/published-digest" \
+              --dest-authfile "${DOCKER_CONFIG:-$HOME/.docker}/config.json" \
+              "oci:$RUNNER_TEMP/release-image" "docker://$tag"
+          done
+          printf 'digest=%s\n' "$(cat "$RUNNER_TEMP/published-digest")" >> "$GITHUB_OUTPUT"
       - name: Publish workflow summary
         env:
           IMAGE: ${{ steps.image.outputs.name }}
           VERSION: ${{ needs.validate.outputs.version }}
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.publish-image.outputs.digest }}
           SHA: ${{ needs.validate.outputs.source_sha }}
           PLATFORMS: linux/amd64, linux/arm64
           LATEST: ${{ steps.latest.outputs.update }}
