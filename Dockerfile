@@ -1,4 +1,4 @@
-FROM golang:1.27.1-alpine AS builder
+FROM golang:1.27.4-alpine AS builder
 WORKDIR /src
 COPY src/go.mod src/go.sum ./
 RUN go mod download
