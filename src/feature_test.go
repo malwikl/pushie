@@ -12,10 +12,7 @@ import (
 
 func signIn(t *testing.T, a *application, id string) string {
 	t.Helper()
-	tok, err := a.auth.newSession(id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	tok := testSession(t, a, id, time.Now().Add(loginTTL))
 	return a.cookieName() + "=" + tok
 }
 func addTestUser(t *testing.T, a *application, id, role string, topics []string) {
@@ -28,8 +25,7 @@ func addTestUser(t *testing.T, a *application, id, role string, topics []string)
 	}
 }
 func TestBootstrapOneTimeConfigAndRole(t *testing.T) {
-	a := testApp(t)
-	a.cfg.bootstrapOTP = strings.Repeat("s", 48)
+	a := testAppWithBootstrap(t, strings.Repeat("s", 48))
 	h := a.routes()
 	if !a.db.bootstrapAvailable(a.cfg.bootstrapOTP) {
 		t.Fatal("expected bootstrap available")

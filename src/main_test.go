@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -13,21 +14,43 @@ import (
 	"time"
 
 	webpush "github.com/SherClockHolmes/webpush-go"
-	"github.com/go-webauthn/webauthn/webauthn"
 )
 
 func testApp(t *testing.T) *application {
+	t.Helper()
+	return testAppWithBootstrap(t, "")
+}
+
+func testAppWithBootstrap(t *testing.T, bootstrapCode string) *application {
 	t.Helper()
 	db, err := openStore(filepath.Join(t.TempDir(), "webpush.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	wa, err := webauthn.New(&webauthn.Config{RPID: "localhost", RPDisplayName: "Test", RPOrigins: []string{"http://localhost:8099"}})
+	t.Cleanup(func() { db.sqlDB.Close() })
+	app, err := newApplication(config{
+		origin: "http://localhost:8099", rpID: "localhost", bootstrapOTP: bootstrapCode,
+		adminToken: strings.Repeat("a", 64), sendToken: strings.Repeat("b", 64),
+		publicKey: "public", privateKey: "private", subject: "mailto:test@example.com",
+	}, db)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &application{db: db, wa: wa, auth: newAuthState(), cfg: config{origin: "http://localhost:8099", rpID: "localhost", adminToken: strings.Repeat("a", 64), sendToken: strings.Repeat("b", 64), publicKey: "public", privateKey: "private", subject: "mailto:test@example.com"}}
+	return app
 }
+
+func testSession(t *testing.T, a *application, id string, expires time.Time) string {
+	t.Helper()
+	token, err := secret()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.CreateSession(context.Background(), sessionHash(token), id, expires); err != nil {
+		t.Fatal(err)
+	}
+	return token
+}
+
 func request(t *testing.T, h http.Handler, method, path string, body any, origin, token, cookie string, headers ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	var b []byte
@@ -146,10 +169,7 @@ func TestUserTopicSelfService(t *testing.T) {
 	if err := a.db.update(func(d *database) error { d.Users["u1"] = &user{ID: "u1", Name: "Alice"}; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	token, err := a.auth.newSession("u1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	token := testSession(t, a, "u1", time.Now().Add(loginTTL))
 	cookie := a.cookieName() + "=" + token
 	h := a.routes()
 	if r := request(t, h, "PUT", "/api/me/topics/backup", map[string]any{}, "", "", cookie); r.Code != 403 {
@@ -207,12 +227,16 @@ func TestInvitations(t *testing.T) {
 	if begin.CeremonyID == "" {
 		t.Fatal("no challenge")
 	}
-	if _, ok := a.auth.takeCeremony(begin.CeremonyID, "invite"); !ok {
-		t.Fatal("ceremony not stored")
+	body := map[string]any{"ceremonyId": begin.CeremonyID, "response": map[string]string{}}
+	w = request(t, h, "POST", "/api/auth/register/finish", body, a.cfg.origin, "", "")
+	if w.Code != 401 || !strings.Contains(w.Body.String(), "Passkey-Verifikation fehlgeschlagen") {
+		t.Fatalf("invalid credential: %d %s", w.Code, w.Body.String())
 	}
-	if _, ok := a.auth.takeCeremony(begin.CeremonyID, "invite"); ok {
-		t.Fatal("ceremony replay")
+	w = request(t, h, "POST", "/api/auth/register/finish", body, a.cfg.origin, "", "")
+	if w.Code != 401 || !strings.Contains(w.Body.String(), "bereits verwendet") {
+		t.Fatalf("ceremony replay: %d %s", w.Code, w.Body.String())
 	}
+
 }
 func TestSendRequiresTarget(t *testing.T) {
 	a := testApp(t)
@@ -228,20 +252,18 @@ func TestSendRequiresTarget(t *testing.T) {
 	}
 }
 func TestSessionExpiry(t *testing.T) {
-	a := newAuthState()
-	tok, err := a.newSession("u")
-	if err != nil {
-		t.Fatal(err)
+	a := testApp(t)
+	addTestUser(t, a, "alice", "", nil)
+	h := a.routes()
+	cookie := signIn(t, a, "alice")
+	if response := request(t, h, "GET", "/api/me", nil, "", "", cookie); response.Code != 200 {
+		t.Fatalf("active session: %d %s", response.Code, response.Body.String())
 	}
-	if a.lookupSession(tok) != "u" {
-		t.Fatal("session not active")
+	token := testSession(t, a, "alice", time.Now().Add(-time.Second))
+	if response := request(t, h, "GET", "/api/me", nil, "", "", a.cookieName()+"="+token); response.Code != 401 {
+		t.Fatalf("expired session: %d %s", response.Code, response.Body.String())
 	}
-	a.mu.Lock()
-	a.sessions[sessionHash(tok)] = sessionInfo{"u", time.Now().Add(-time.Second)}
-	a.mu.Unlock()
-	if a.lookupSession(tok) != "" {
-		t.Fatal("expired session active")
-	}
+
 }
 func TestSubscriptionValidation(t *testing.T) {
 	s := dummySubscription("https://web.push.apple.com/A")
@@ -273,14 +295,8 @@ func TestDeviceRegistrationOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	alice, err := a.auth.newSession("alice")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bob, err := a.auth.newSession("bob")
-	if err != nil {
-		t.Fatal(err)
-	}
+	alice := testSession(t, a, "alice", time.Now().Add(loginTTL))
+	bob := testSession(t, a, "bob", time.Now().Add(loginTTL))
 	sub := dummySubscription("https://web.push.apple.com/Q123")
 	body := map[string]any{"name": "My phone", "subscription": map[string]any{"endpoint": sub.Endpoint, "keys": sub.Keys, "expirationTime": nil}}
 	h := a.routes()

@@ -129,8 +129,10 @@ func (a *application) syncSocket(w http.ResponseWriter, r *http.Request, u *user
 	conn.SetReadDeadline(time.Now().Add(70 * time.Second))
 	done := make(chan struct{})
 	go func() { defer close(done); defer conn.Close(); socket.read(rw.Reader) }()
-	token := a.sessionToken(r)
-	valid := func() bool { return a.auth.lookupSession(token) == u.ID && a.db.userByID(u.ID) != nil }
+	valid := func() bool {
+		current, err := a.auth.User(r)
+		return err == nil && current != nil && current.ID == u.ID
+	}
 	if !valid() {
 		return
 	}

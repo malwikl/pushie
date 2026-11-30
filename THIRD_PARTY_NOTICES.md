@@ -12,8 +12,9 @@ files in `/usr/share/doc/pushie/`. The local build scripts put notices beside
 each binary in its own `*-licenses/` directory. Keep the matching directory
 with the binary when redistributing it.
 
-The direct dependencies are Web Push Go (MIT), Go WebAuthn (BSD-3-Clause), and
-modernc SQLite (BSD-3-Clause, with a public-domain SQLite engine). The modernc
+The direct dependencies are AuthKit (MIT), Web Push Go (MIT), Go WebAuthn
+(BSD-3-Clause), and modernc SQLite (BSD-3-Clause, with a public-domain SQLite
+engine). The modernc
 notices cover bundled code and its upstream authors. Transitive code includes
 MIT, BSD-family and Apache-2.0 components.
 

@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	webpush "github.com/SherClockHolmes/webpush-go"
+	"github.com/malwikl/authkit"
 )
 
 var topicRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,39}$`)
@@ -653,18 +654,7 @@ func (a *application) adminRoutes(mux *http.ServeMux) {
 			failure(w, 404, "Benutzer nicht gefunden")
 			return
 		}
-		a.auth.mu.Lock()
-		for key, session := range a.auth.sessions {
-			if session.UserID == id {
-				delete(a.auth.sessions, key)
-			}
-		}
-		for key, ceremony := range a.auth.ceremonies {
-			if ceremony.User != nil && ceremony.User.ID == id {
-				delete(a.auth.ceremonies, key)
-			}
-		}
-		a.auth.mu.Unlock()
+		a.db.revokeUserSessions(id)
 		reply(w, 200, map[string]bool{"ok": true})
 	}))
 
@@ -753,15 +743,7 @@ func (a *application) createInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expires := time.Now().UTC().Add(24 * time.Hour)
-	err = a.db.update(func(d *database) error {
-		for k, v := range d.Invites {
-			if !v.Expires.After(time.Now()) {
-				delete(d.Invites, k)
-			}
-		}
-		d.Invites[invitationHash(token)] = &invitation{Name: in.Name, Expires: expires}
-		return nil
-	})
+	err = a.db.CreateInvitation(r.Context(), authkit.Invitation{Hash: invitationHash(token), Name: in.Name, ExpiresAt: expires})
 	if err != nil {
 		failure(w, 500, "Einladung konnte nicht gespeichert werden")
 		return

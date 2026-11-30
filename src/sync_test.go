@@ -83,10 +83,7 @@ func (h syncHijacker) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 func TestSyncSocketHandshakeAndEvent(t *testing.T) {
 	a := testApp(t)
 	a.db.update(func(d *database) error { d.Users["one"] = &user{ID: "one"}; return nil })
-	token, err := a.auth.newSession("one")
-	if err != nil {
-		t.Fatal(err)
-	}
+	token := testSession(t, a, "one", time.Now().Add(loginTTL))
 	server, client := net.Pipe()
 	defer client.Close()
 	client.SetDeadline(time.Now().Add(3 * time.Second))

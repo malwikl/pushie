@@ -58,7 +58,7 @@ func (a *application) authorizeSend(w http.ResponseWriter, r *http.Request) (*ht
 			failure(w, 401, "API-Schlüssel ungültig")
 			return r, false
 		}
-		if !a.auth.allow("integration:"+hash, 90) {
+		if !a.limiter.allow("integration:"+hash, 90) {
 			w.Header().Set("Retry-After", "60")
 			failure(w, 429, "Zu viele Anfragen")
 			return r, false
@@ -85,7 +85,7 @@ func (a *application) authorizeSend(w http.ResponseWriter, r *http.Request) (*ht
 		failure(w, 401, "API-Schlüssel ungültig")
 		return r, false
 	}
-	if !a.auth.allow("personal:"+parts[1], 90) {
+	if !a.limiter.allow("personal:"+parts[1], 90) {
 		w.Header().Set("Retry-After", "60")
 		failure(w, 429, "Zu viele Anfragen")
 		return r, false

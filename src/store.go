@@ -1,10 +1,8 @@
 package main
 
 import (
-	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"sort"
@@ -13,6 +11,7 @@ import (
 
 	webpush "github.com/SherClockHolmes/webpush-go"
 	"github.com/go-webauthn/webauthn/webauthn"
+	"github.com/malwikl/authkit"
 )
 
 type user struct {
@@ -29,11 +28,6 @@ type user struct {
 	Topics             []string              `json:"topics"`
 	CreatedAt          time.Time             `json:"createdAt"`
 }
-
-func (u *user) WebAuthnID() []byte                         { b, _ := base64.RawURLEncoding.DecodeString(u.ID); return b }
-func (u *user) WebAuthnName() string                       { return u.Name }
-func (u *user) WebAuthnDisplayName() string                { return u.Name }
-func (u *user) WebAuthnCredentials() []webauthn.Credential { return u.Credentials }
 
 func (u *user) isAdmin() bool { return u != nil && u.Role == "admin" }
 
@@ -113,6 +107,7 @@ type store struct {
 	path        string
 	db          database
 	sqlDB       *sql.DB
+	sessions    map[string]authSession
 }
 
 func (d *database) initialize() {
@@ -179,21 +174,6 @@ func (s *store) snapshot() database {
 	out.initialize()
 	return out
 }
-func (s *store) putCredential(userID string, credential webauthn.Credential) error {
-	return s.update(func(d *database) error {
-		u := d.Users[userID]
-		if u == nil {
-			return errors.New("user deleted")
-		}
-		for i := range u.Credentials {
-			if constantBytesEqual(u.Credentials[i].ID, credential.ID) {
-				u.Credentials[i] = credential
-				return nil
-			}
-		}
-		return errors.New("credential not found")
-	})
-}
 func (s *store) devicesFor(topicName, userID, deviceID string) []device {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -230,8 +210,7 @@ func (s *store) pruneDevices(ids []string) error {
 	})
 }
 func invitationHash(token string) string {
-	h := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(h[:])
+	return authkit.HashSecret(token)
 }
 func hasString(a []string, v string) bool {
 	for _, s := range a {

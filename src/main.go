@@ -23,8 +23,7 @@ import (
 	"time"
 
 	webpush "github.com/SherClockHolmes/webpush-go"
-	"github.com/go-webauthn/webauthn/protocol"
-	"github.com/go-webauthn/webauthn/webauthn"
+	"github.com/malwikl/authkit"
 )
 
 //go:embed static/*
@@ -38,8 +37,8 @@ type config struct {
 type application struct {
 	cfg      config
 	db       *store
-	auth     *authState
-	wa       *webauthn.WebAuthn
+	auth     authkit.Provider
+	limiter  requestLimiter
 	pushSend func(context.Context, []byte, *webpush.Subscription, *webpush.Options) (*http.Response, error)
 }
 
@@ -190,16 +189,10 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	wa, err := webauthn.New(&webauthn.Config{
-		RPID: c.rpID, RPDisplayName: "pushie", RPOrigins: []string{c.origin},
-		AttestationPreference:  protocol.PreferNoAttestation,
-		AuthenticatorSelection: protocol.AuthenticatorSelection{UserVerification: protocol.VerificationRequired, ResidentKey: protocol.ResidentKeyRequirementRequired, RequireResidentKey: protocol.ResidentKeyRequired()},
-		Timeouts:               webauthn.TimeoutsConfig{Login: webauthn.TimeoutConfig{Enforce: true}, Registration: webauthn.TimeoutConfig{Enforce: true}},
-	})
+	a, err := newApplication(c, db)
 	if err != nil {
 		log.Fatal(err)
 	}
-	a := &application{cfg: c, db: db, auth: newAuthState(), wa: wa}
 	defer db.sqlDB.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
