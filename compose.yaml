@@ -1,6 +1,7 @@
 services:
   push:
-    image: ghcr.io/malwikl/pushie:${PUSHIE_IMAGE_TAG:-1.1.0}
+    image: ghcr.io/malwikl/pushie:${PUSHIE_IMAGE_TAG:-latest}
+    pull_policy: always
     restart: unless-stopped
     env_file: .env
     environment:

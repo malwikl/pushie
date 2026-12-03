@@ -19,8 +19,9 @@ Self-hosted Web Push with passkeys, topics, a personal inbox, and a remote CLI.
 ## Quick start
 
 Requires Docker Compose, a public HTTPS domain, and a reverse proxy.
-Run commands from the project root. The example `compose.yaml` pulls the
-published GHCR image. Set `PUSHIE_IMAGE_TAG` in `.env` to use a different release.
+Run commands from the project root. The supplied `compose.yaml` pulls the
+`latest` GHCR tag by default. Set `PUSHIE_IMAGE_TAG` in `.env` to use a different
+tag. Compose checks for the selected image on every `docker compose up`.
 
 ```sh
 cp .env.example .env

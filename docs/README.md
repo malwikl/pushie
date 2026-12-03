@@ -277,11 +277,12 @@ GOOS=windows GOARCH=amd64 sh scripts/build-cli.sh
 
 ## Updates
 
-Back up data and `.env`, then set `PUSHIE_IMAGE_TAG` in `.env` to the release
-version without its leading `v`. Pull the image and recreate the service:
+Back up data and `.env`, then run Compose to pull the selected image and
+recreate the service if the image has changed. Leave `PUSHIE_IMAGE_TAG` unset
+to track `latest`, or set it in `.env` to a release version without its leading
+`v`:
 
 ```sh
-docker compose pull push
 docker compose up -d push
 ```
 
