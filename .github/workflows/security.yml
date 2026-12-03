@@ -71,6 +71,6 @@ jobs:
           name: grype-${{ matrix.stage }}
           path: vulnerability-reports/
           if-no-files-found: error
-      - name: Flag findings for scheduled security notifications
+      - name: Flag fixable findings for scheduled security notifications
         if: github.event_name == 'schedule'
-        run: jq -e '.matches | length == 0' vulnerability-reports/full.json
+        run: jq -e '.matches | all(.vulnerability.fix.state != "fixed")' vulnerability-reports/full.json
