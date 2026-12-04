@@ -1,0 +1,57 @@
+#!/usr/bin/with-contenv bash
+set -euo pipefail
+
+fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+[[ $(id -u abc) == "$((10#$PUID))" && $(id -g abc) == "$((10#$PGID))" ]] ||
+    fail 'The abc account does not match PUID/PGID'
+
+prepare() {
+    local path=$1 operation=$2 fd pinned entries
+    if [[ $CHOWN_MODE == auto && $path != /config ]]; then
+        if [[ ! -e $path && ! -L $path && $path == /data ]]; then
+            mkdir -m 0750 -- "$path"
+        fi
+        if [[ $path != /data ]] &&
+            ! awk -v path="$path" '$5 == path { found=1 } END { exit !found }' /proc/self/mountinfo; then
+            fail "Custom managed path $path must be a dedicated mount"
+        fi
+        [[ -d $path && ! -L $path ]] || fail "Expected a real directory at $path"
+        # Pin the directory before inspecting or changing its ownership.
+        exec {fd}<"$path"
+        pinned="/proc/self/fd/$fd"
+        [[ $(readlink -- "$pinned") == "$path" ]] || fail "Managed path changed: $path"
+        if [[ $(stat -Lc '%u' -- "$pinned") == 0 ]] &&
+            ! s6-setuidgid abc test -w "$path"; then
+            entries=$(ls -A -- "$pinned/")
+            if [[ -z $entries && $operation == write ]]; then
+                chown -- "$PUID:$PGID" "$pinned"
+            fi
+        fi
+        exec {fd}<&-
+    fi
+    # Arguments are expanded by the unprivileged shell.
+    # shellcheck disable=SC2016
+    if ! s6-setuidgid abc bash -c '
+        [[ -d $1 && -r $1 && -x $1 ]] &&
+            { [[ $2 == read ]] || [[ -w $1 ]]; }
+    ' _ "$path" "$operation"; then
+        fail "Cannot access $path as $PUID:$PGID. Match PUID/PGID to the existing owner or correct permissions on the host."
+    fi
+}
+
+prepare "$APP_DATA_DIR" write
+prepare "$APP_CONFIG_DIR" read
+database=${DB_PATH:-"$APP_DATA_DIR/webpush.sqlite"}
+# Arguments are expanded by the unprivileged shell.
+# shellcheck disable=SC2016
+if ! s6-setuidgid abc bash -c '
+    dir=$(dirname -- "$1")
+    [[ -d $dir && -w $dir && -x $dir ]] || exit 1
+    for file in "$1" "$1-wal" "$1-shm" "$1-journal" "$1.lock"; do
+        if [[ -e $file || -L $file ]]; then
+            [[ -f $file && -r $file && -w $file ]] || exit 1
+        fi
+    done
+' _ "$database"; then
+    fail "Cannot access SQLite storage at $database as $PUID:$PGID. Check database and sidecar ownership."
+fi

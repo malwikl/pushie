@@ -37,3 +37,5 @@ docker rm "$container"
 Replace `VERSION` with the published image tag. Use Docker's `--platform`
 option with `docker create` to select the architecture if needed. The
 package manifest records each exact installed version and aports commit.
+
+The runtime uses [LinuxServer.io Alpine](https://github.com/linuxserver/docker-baseimage-alpine) and its inherited [s6-overlay](https://github.com/just-containers/s6-overlay). These components retain their upstream license terms and notices.

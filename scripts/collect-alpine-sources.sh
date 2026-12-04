@@ -39,12 +39,23 @@ while read -r origin commit; do
     git -C "$work/aports" fetch --quiet --depth=1 --filter=blob:none origin "$commit"
     package=$destination/$origin-$commit
     mkdir -p "$package/distfiles"
-    git -C "$work/aports" archive --output="$work/package.tar" "$commit" "main/$origin"
+    recipe=
+    for repository in main community testing; do
+        if git -C "$work/aports" cat-file -e "$commit:$repository/$origin/APKBUILD"; then
+            recipe="$repository/$origin"
+            break
+        fi
+    done
+    if [ -z "$recipe" ]; then
+        printf 'Alpine recipe for %s not found at %s\n' "$origin" "$commit" >&2
+        exit 1
+    fi
+    git -C "$work/aports" archive --output="$work/package.tar" "$commit" "$recipe"
     tar -xf "$work/package.tar" -C "$package"
     mkdir -p "$work/recipes/$origin-$commit"
     tar -xf "$work/package.tar" -C "$work/recipes/$origin-$commit"
     (
-        cd "$work/recipes/$origin-$commit/main/$origin"
+        cd "$work/recipes/$origin-$commit/$recipe"
         abuild -F -s "$package/distfiles" verify
     )
     if [ "$origin" = openssl ]; then

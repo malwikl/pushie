@@ -1,0 +1,57 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "docker:pinDigests",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "automerge": false,
+  "vulnerabilityAlerts": {
+    "enabled": true
+  },
+  "packageRules": [
+    {
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "ghcr.io/linuxserver/baseimage-alpine"
+      ],
+      "allowedVersions": "/^\\d+\\.\\d+$/",
+      "pinDigests": true
+    },
+    {
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDepNames": [
+        "anchore/grype"
+      ],
+      "versioning": "semver"
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^[.]github/workflows/.*[.]yml$/"
+      ],
+      "matchStrings": [
+        "grype-version: (?<currentValue>v[0-9.]+)"
+      ],
+      "depNameTemplate": "anchore/grype",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "scripts/check-dockerfile.sh"
+      ],
+      "matchStrings": [
+        "ghcr\\.io/aquasecurity/trivy:(?<currentValue>[0-9.]+)@(?<currentDigest>sha256:[a-f0-9]+)"
+      ],
+      "depNameTemplate": "ghcr.io/aquasecurity/trivy",
+      "datasourceTemplate": "docker"
+    }
+  ]
+}

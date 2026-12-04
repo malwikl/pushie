@@ -6,18 +6,28 @@ services:
       context: ..
       # Re-run compilation even when source is unchanged, assigning a new build number.
       no_cache: true
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
+    stop_grace_period: 30s
     env_file: ../.env
     environment:
       ADDR: ":8099"
-      DB_PATH: /data/webpush.sqlite
+      DB_PATH: "${APP_DATA_DIR-/data}/webpush.sqlite"
+      PUID: "${PUID-1000}"
+      PGID: "${PGID-1000}"
+      UMASK: "${UMASK-027}"
+      TZ: "${TZ-UTC}"
+      CHOWN_MODE: "${CHOWN_MODE-auto}"
+      APP_DATA_DIR: "${APP_DATA_DIR-/data}"
+      APP_CONFIG_DIR: "${APP_CONFIG_DIR-/config}"
     container_name: pushie
     ports:
       - "8099:8099"
     volumes:
       - type: bind
         source: ../shared-data
-        target: /data
+        target: "${APP_DATA_DIR-/data}"
         bind:
           create_host_path: false
     logging:
@@ -26,7 +36,7 @@ services:
         max-size: "10m"
         max-file: "3"
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8099/healthz"]
+      test: ["CMD", "s6-setuidgid", "abc", "/bin/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8099/healthz"]
       interval: 30s
       timeout: 5s
       retries: 3
