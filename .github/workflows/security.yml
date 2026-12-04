@@ -6,6 +6,7 @@ name: Security
     branches: [main]
   schedule:
     - cron: "23 5 * * *"
+    - cron: "47 5 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -33,6 +34,7 @@ jobs:
         run: govulncheck -scan module
 
   container-vulnerabilities:
+    if: github.event_name != 'schedule' || github.event.schedule == '47 5 * * 1'
     name: Container vulnerability scan (${{ matrix.stage }})
     runs-on: ubuntu-24.04
     strategy:
@@ -74,3 +76,53 @@ jobs:
       - name: Flag fixable findings for scheduled security notifications
         if: github.event_name == 'schedule'
         run: jq -e '.matches | all(.vulnerability.fix.state != "fixed")' vulnerability-reports/full.json
+
+
+  dockerfile-configuration:
+    runs-on: ubuntu-24.04
+    if: github.event_name != 'schedule'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check Dockerfile configuration
+        run: bash scripts/check-dockerfile.sh
+
+
+  published-image:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    if: github.event_name == 'schedule' && github.event.schedule == '23 5 * * *'
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        id: grype
+        with:
+          grype-version: v0.122.1
+      - name: Scan the published image
+        env:
+          GRYPE: ${{ steps.grype.outputs.cmd }}
+          REPOSITORY: ${{ github.repository }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          "$GRYPE" "registry:ghcr.io/${REPOSITORY,,}:latest" --platform "linux/$ARCH" -o json > published.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: published-${{ matrix.arch }}
+          path: published.json
+      - name: Flag critical and fixable high findings
+        run: bash scripts/check-image-vulnerabilities.sh published.json

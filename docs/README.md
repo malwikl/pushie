@@ -31,7 +31,7 @@ An empty `BOOTSTRAP_OTP` disables bootstrap when the other credentials are valid
 With Docker:
 
 ```sh
-docker compose run --rm --no-deps push /usr/local/bin/pushie genkeys
+docker compose run --rm --no-deps --user 1000:1000 --entrypoint /usr/local/bin/pushie push genkeys
 ```
 
 With Go:

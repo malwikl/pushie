@@ -1,0 +1,5 @@
+misconfigurations:
+  - id: AVD-DS-0002
+    paths:
+      - Dockerfile
+    statement: LSIO /init and s6 require root for initialization and supervision. Runtime tests verify that the application runs as an unprivileged abc account.

@@ -108,6 +108,8 @@ jobs:
         with:
           ref: ${{ needs.validate.outputs.source_sha }}
           persist-credentials: false
+      - name: ShellCheck service scripts
+        run: find root -type f -perm -111 -exec shellcheck --shell=bash {} +
       - uses: actions/setup-go@v7
         with:
           go-version-file: src/go.mod
@@ -135,7 +137,7 @@ jobs:
       - name: Build and smoke-test the container
         run: |
           docker build --tag pushie:smoke .
-          keys="$(docker run --rm pushie:smoke /usr/local/bin/pushie genkeys)"
+          keys="$(docker run --rm --user 1000:1000 --entrypoint /usr/local/bin/pushie pushie:smoke genkeys)"
           VAPID_PUBLIC_KEY="$(sed -n 's/^VAPID_PUBLIC_KEY=//p' <<< "$keys")"
           VAPID_PRIVATE_KEY="$(sed -n 's/^VAPID_PRIVATE_KEY=//p' <<< "$keys")"
           [[ -n "$VAPID_PUBLIC_KEY" && -n "$VAPID_PRIVATE_KEY" ]]
@@ -168,6 +170,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -259,10 +262,28 @@ jobs:
           file: Dockerfile
           platforms: linux/amd64,linux/arm64
           pull: true
+          sbom: true
+          provenance: mode=max
           outputs: type=oci,dest=${{ runner.temp }}/release-image,tar=false
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Verify SBOM and provenance in the release artifact
+        run: bash scripts/check-image-attestations.sh "$RUNNER_TEMP/release-image"
+      - name: Check Dockerfile configuration
+        run: bash scripts/check-dockerfile.sh
+      - name: Verify both release images at runtime
+        run: |
+          if ! command -v skopeo >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y skopeo
+          fi
+          for arch in amd64 arm64; do
+            image="pushie:release-test-$arch"
+            skopeo --override-os linux --override-arch "$arch" copy \
+              "oci:$RUNNER_TEMP/release-image" "docker-daemon:$image"
+            TEST_PLATFORM="linux/$arch" bash scripts/test-container.sh "$image" pushie
+          done
       - uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         id: grype
         with:
@@ -289,16 +310,11 @@ jobs:
           name: grype-release-${{ needs.validate.outputs.version }}
           path: vulnerability-reports/
           if-no-files-found: error
-      - name: Block release on fixable High or Critical vulnerabilities
-        env:
-          GRYPE: ${{ steps.grype.outputs.cmd }}
+      - name: Block release on critical and fixable high vulnerabilities
         run: |
-          result=0
           for arch in amd64 arm64; do
-            echo "Checking linux/$arch"
-            "$GRYPE" "oci-dir:$RUNNER_TEMP/release-image" --platform "linux/$arch" --only-fixed --fail-on high || result=1
+            bash scripts/check-image-vulnerabilities.sh "vulnerability-reports/full-$arch.json"
           done
-          exit "$result"
       - name: Block release on designated unpatched advisories
         if: vars.BLOCKED_UNPATCHED_CVES != ''
         env:
@@ -316,19 +332,31 @@ jobs:
                 end
             ' "vulnerability-reports/full-$arch.json"
           done
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Publish scanned image
         id: publish-image
         env:
           TAGS: ${{ steps.meta.outputs.tags }}
+          IMAGE: ${{ steps.image.outputs.name }}
         run: |
           if ! command -v skopeo >/dev/null; then
             sudo apt-get update
             sudo apt-get install -y skopeo
           fi
           for tag in $TAGS; do
+            [[ "$tag" == "$IMAGE:latest" ]] && continue
             skopeo copy --all --preserve-digests --digestfile "$RUNNER_TEMP/published-digest" \
               --dest-authfile "${DOCKER_CONFIG:-$HOME/.docker}/config.json" \
               "oci:$RUNNER_TEMP/release-image" "docker://$tag"
+          done
+          reference="$IMAGE@$(cat "$RUNNER_TEMP/published-digest")"
+          cosign sign --yes "$reference"
+          for tag in $TAGS; do
+            if [[ "$tag" == "$IMAGE:latest" ]]; then
+              skopeo copy --all --preserve-digests \
+                --authfile "${DOCKER_CONFIG:-$HOME/.docker}/config.json" \
+                "docker://$reference" "docker://$tag"
+            fi
           done
           printf 'digest=%s\n' "$(cat "$RUNNER_TEMP/published-digest")" >> "$GITHUB_OUTPUT"
       - name: Publish workflow summary

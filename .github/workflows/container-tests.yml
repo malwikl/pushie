@@ -1,0 +1,39 @@
+name: Container permissions
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "11 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    name: Container runtime (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: ShellCheck service scripts
+        run: find root -type f -perm -111 -exec shellcheck --shell=bash {} +
+      - name: Build candidate image
+        run: docker build --tag pushie:candidate .
+      - name: Verify the application and initialization security policy
+        run: |
+          set -o pipefail
+          bash scripts/test-container.sh pushie:candidate pushie 2>&1 | tee container-test.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: container-test-${{ matrix.runner }}
+          path: container-test.log
+          if-no-files-found: ignore
