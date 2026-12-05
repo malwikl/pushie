@@ -7,7 +7,7 @@ toolchain go1.27.4
 require (
 	github.com/SherClockHolmes/webpush-go v1.4.0
 	github.com/go-webauthn/webauthn v0.18.2
-	github.com/malwikl/authkit v0.3.2
+	github.com/malwikl/authkit v0.5.0
 	modernc.org/sqlite v1.63.0
 )
 
