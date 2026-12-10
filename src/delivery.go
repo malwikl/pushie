@@ -478,6 +478,8 @@ func jsonNotification(n notification, deviceID, receiptSecret, origin string, un
 		Navigate string            `json:"navigate"`
 		Tag      string            `json:"tag,omitempty"`
 		Data     map[string]string `json:"data"`
+		AppBadge string            `json:"app_badge"`
+		Mutable  bool              `json:"mutable"`
 	}
 	type pushPayload struct {
 		notification
@@ -485,6 +487,7 @@ func jsonNotification(n notification, deviceID, receiptSecret, origin string, un
 		ReceiptSecret string                  `json:"receiptSecret"`
 		WebPush       int                     `json:"web_push"`
 		AppBadge      int                     `json:"app_badge"`
+		Mutable       bool                    `json:"mutable"`
 		Declarative   declarativeNotification `json:"notification"`
 	}
 	title := n.Title
@@ -502,7 +505,10 @@ func jsonNotification(n notification, deviceID, receiptSecret, origin string, un
 		}
 		legacy.Body += "…"
 	}
+	// Include the nested string form documented for Safari 18.5 alongside the
+	// top-level count used by the service worker and WebKit's top-level parser.
 	return json.Marshal(pushPayload{notification: legacy, DeviceID: deviceID, ReceiptSecret: receiptSecret,
-		WebPush: 8030, AppBadge: unread, Declarative: declarativeNotification{Title: title, Body: n.Body,
-			Navigate: target, Tag: n.ID, Data: map[string]string{"id": n.ID}}})
+		WebPush: 8030, AppBadge: unread, Mutable: true, Declarative: declarativeNotification{Title: title, Body: n.Body,
+			Navigate: target, Tag: n.ID, Data: map[string]string{"id": n.ID, "deviceId": deviceID, "receiptSecret": receiptSecret},
+			AppBadge: strconv.Itoa(unread), Mutable: true}})
 }

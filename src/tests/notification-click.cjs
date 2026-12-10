@@ -70,6 +70,30 @@ test('push refreshes app windows and sets the current icon count regardless of v
  assert.equal(shown,4);assert.deepEqual(messages,Array(3).fill('inbox-changed'));
 });
 
+test('a parsed WebKit push refreshes the badge and preserves navigation and receipts',async()=>{
+ const handlers={},counts=[],shown=[],receipts=[];
+ vm.runInNewContext(source,{
+  URL,clients:{matchAll:async()=>[]},
+  fetch:async(url,options)=>{
+   if(url==='/api/me/notifications/unread')return {ok:true,json:async()=>({unread:2})};
+   assert.equal(url,'/api/push/ack');
+   receipts.push(JSON.parse(options.body));
+   return {ok:true};
+  },
+  self:{location:{origin:'https://push.example.com'},navigator:{setAppBadge:async count=>counts.push(count)},
+   registration:{showNotification:async(title,options)=>shown.push([title,options.navigate,options.data.id])},
+   addEventListener:(name,fn)=>{handlers[name]=fn}}
+ });
+ let pending;
+ const navigate='https://push.example.com/?notification=one';
+ handlers.push({data:null,appBadge:4,notification:{title:'Hello',body:'Message',navigate,tag:'one',
+  data:{id:'one',deviceId:'device',receiptSecret:'receipt'}},waitUntil(task){pending=task}});
+ await pending;
+ assert.deepEqual(counts,[2]);
+ assert.deepEqual(shown,[['Hello',navigate,'one']]);
+ assert.deepEqual(receipts,[{notificationId:'one',deviceId:'device',receiptSecret:'receipt'}]);
+});
+
 test('a delayed worker response yields to a newer push',async()=>{
  const handlers={},counts=[],responses=[];
  vm.runInNewContext(source,{

@@ -58,23 +58,23 @@
         <div class="heading-row notifications-heading">
           <h2>Mitteilungen</h2>
         </div>
-        <div id="notificationTabs" class="notification-tabs" role="tablist" aria-label="Mitteilungen">
-          <button id="receivedTab" type="button" role="tab" aria-selected="true" aria-controls="receivedPanel" tabindex="0">Empfangen <span id="unreadBadge" class="count" hidden></span></button>
-          <button id="sentTab" type="button" role="tab" aria-selected="false" aria-controls="sentPanel" tabindex="-1">Gesendet</button>
+        <div class="notification-toolbar">
+          <div id="notificationTabs" class="notification-tabs" role="tablist" aria-label="Mitteilungen">
+            <button id="receivedTab" type="button" role="tab" aria-selected="true" aria-controls="receivedPanel" tabindex="0">Empfangen <span id="unreadBadge" class="count" hidden></span></button>
+            <button id="sentTab" type="button" role="tab" aria-selected="false" aria-controls="sentPanel" tabindex="-1">Gesendet</button>
+          </div>
+          <div class="notification-list-actions" role="group" aria-label="Aktionen für diese Liste">
+            <button id="readAll" class="icon-button" type="button" aria-label="Alle gelesen" title="Alle gelesen" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m2 12 5 5L17 7m-6 9 1 1L22 7"/></svg></button>
+            <button id="cleanupInboxNotifications" class="icon-button danger" type="button" aria-label="Alle löschen …" title="Alle löschen …" disabled><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg></button>
+            <button id="cleanupSentNotifications" class="icon-button danger" type="button" aria-label="Alle löschen …" title="Alle löschen …" hidden disabled><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg></button>
+          </div>
         </div>
         <div id="receivedPanel" role="tabpanel" aria-labelledby="receivedTab" tabindex="0">
           <div id="receivedFilters" class="notification-filters" role="group" aria-label="Nach Topic filtern"></div>
-          <div class="toolbar-actions notification-bulk-actions" role="group" aria-label="Aktionen für diese Liste">
-            <button id="readAll" type="button" class="small quiet" hidden>Alle gelesen</button>
-            <button id="cleanupInboxNotifications" type="button" class="small danger" disabled>Alle löschen …</button>
-          </div>
           <div id="inbox" class="list" aria-live="polite"></div>
         </div>
         <div id="sentPanel" role="tabpanel" aria-labelledby="sentTab" tabindex="0" hidden>
           <div id="sentFilters" class="notification-filters" role="group" aria-label="Nach Topic filtern"></div>
-          <div class="toolbar-actions notification-bulk-actions" role="group" aria-label="Aktionen für diese Liste">
-            <button id="cleanupSentNotifications" type="button" class="small danger" disabled>Alle löschen …</button>
-          </div>
           <div id="sentNotifications" class="list" aria-live="polite"></div>
         </div>
       </section>

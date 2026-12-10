@@ -45,8 +45,8 @@ test('read-all is hidden for read-only/empty/filtered-read lists and always hidd
  const f=fixture();
  f.context.inboxNotifications=[{id:'read',readAt:'yes'}];f.context.updateNotificationActions();assert.equal(f.fields.readAll.hidden,true);
  f.context.inboxNotifications=[{id:'unread'}];f.context.receivedNotificationList={filter:'topic:backup',visible:()=>[{id:'read',readAt:'yes'}]};f.context.updateNotificationActions();
- assert.equal(f.fields.readAll.hidden,true);assert.equal(f.fields.cleanupInboxNotifications.textContent,'Angezeigte löschen …');
- f.context.receivedNotificationList={filter:'topic:backup',visible:()=>[{id:'unread'}]};f.context.updateNotificationActions();assert.equal(f.fields.readAll.hidden,false);assert.equal(f.fields.readAll.textContent,'Angezeigte gelesen');
+ assert.equal(f.fields.readAll.hidden,true);assert.equal(f.fields.cleanupInboxNotifications.attributes['aria-label'],'Angezeigte löschen …');
+ f.context.receivedNotificationList={filter:'topic:backup',visible:()=>[{id:'unread'}]};f.context.updateNotificationActions();assert.equal(f.fields.readAll.hidden,false);assert.equal(f.fields.readAll.attributes['aria-label'],'Angezeigte gelesen');
  f.fields.sentTab.click();assert.equal(f.fields.readAll.hidden,true);assert.equal(f.fields.cleanupInboxNotifications.hidden,true);assert.equal(f.fields.cleanupSentNotifications.hidden,false);
 });
 test('mark as read sends only the unread IDs in the displayed list',async()=>{

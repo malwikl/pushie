@@ -300,10 +300,12 @@ function updateNotificationActions(){
   const visible=list?list.visible():(sent?sentNotifications:inboxNotifications),filtered=!!list?.filter;
   const unread=visible.some(notification=>!notification.readAt);
   $('readAll').hidden=sent||!unread;$('readAll').disabled=!unread;
-  $('readAll').textContent=t(filtered?'Angezeigte gelesen':'Alle gelesen');
+  $('readAll').title=t(filtered?'Angezeigte gelesen':'Alle gelesen');
+  $('readAll').setAttribute('aria-label',$('readAll').title);
   for(const [id,isSent] of [['cleanupInboxNotifications',false],['cleanupSentNotifications',true]]){
     const button=$(id);button.hidden=sent!==isSent;button.disabled=!visible.length;
-    button.textContent=t(filtered?'Angezeigte löschen …':'Alle löschen …');
+    button.title=t(filtered?'Angezeigte löschen …':'Alle löschen …');
+    button.setAttribute('aria-label',button.title);
   }
 }
 async function cleanupNotificationList(sent){

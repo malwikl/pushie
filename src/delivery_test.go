@@ -129,12 +129,22 @@ func TestDeliveryBadgeUsesCurrentRecipientUnreadCount(t *testing.T) {
 	} {
 		a.pushSend = func(_ context.Context, payload []byte, _ *webpush.Subscription, _ *webpush.Options) (*http.Response, error) {
 			var msg struct {
-				DeviceID string `json:"deviceId"`
-				Badge    *int   `json:"app_badge"`
-				Mutable  *bool  `json:"mutable"`
+				DeviceID     string `json:"deviceId"`
+				Badge        *int   `json:"app_badge"`
+				Mutable      *bool  `json:"mutable"`
+				Notification struct {
+					Badge   *int              `json:"app_badge,string"`
+					Mutable bool              `json:"mutable"`
+					Data    map[string]string `json:"data"`
+				} `json:"notification"`
 			}
-			if err := json.Unmarshal(payload, &msg); err != nil || msg.DeviceID != attempt.deviceID || msg.Badge == nil || *msg.Badge != attempt.badge || msg.Mutable != nil {
+			if err := json.Unmarshal(payload, &msg); err != nil || msg.DeviceID != attempt.deviceID || msg.Badge == nil || *msg.Badge != attempt.badge || msg.Mutable == nil || !*msg.Mutable {
 				t.Fatalf("unexpected payload for %s: %s (%v)", attempt.jobID, payload, err)
+			}
+			if msg.Notification.Badge == nil || *msg.Notification.Badge != attempt.badge || !msg.Notification.Mutable ||
+				msg.Notification.Data["id"] != notificationID || msg.Notification.Data["deviceId"] != attempt.deviceID ||
+				msg.Notification.Data["receiptSecret"] == "" {
+				t.Fatalf("unexpected Safari push data for %s: %s", attempt.jobID, payload)
 			}
 			return &http.Response{StatusCode: attempt.status, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(nil))}, nil
 		}
