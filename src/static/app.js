@@ -609,7 +609,10 @@ if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('messag
     }
     await recoverNotification();
     await refresh(true);
-  }catch(e){status(e.message||String(e),true)}
+  }catch(e){
+    if(!me)$('auth').hidden=false;
+    status(e.message||String(e),true);
+  }
 })();
 
 let foregroundCheck=null,lastForegroundCheck=0;
