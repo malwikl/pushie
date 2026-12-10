@@ -91,26 +91,30 @@ async function refreshUnreadBadgeOnPush(fallback) {
 self.addEventListener('push', event => {
   let notification = {body:'Neue Mitteilung'};
   try { if(event.data)notification = event.data.json() || notification; } catch (_) {}
+  // WebKit can deliver a parsed notification with no raw push data.
+  const proposed=event.notification || notification.notification;
+  const id=proposed?.data?.id || notification.id || proposed?.tag || '';
+  const deviceId=proposed?.data?.deviceId || notification.deviceId;
+  const receiptSecret=proposed?.data?.receiptSecret || notification.receiptSecret;
   event.waitUntil((async () => {
-    const badgeRefresh=refreshUnreadBadgeOnPush(notification.app_badge);
+    const badgeRefresh=refreshUnreadBadgeOnPush(event.appBadge ?? notification.app_badge);
     const inboxRefresh=notifyInboxWindows();
     try{
       // The stable notification ID prevents notifications from stacking during retries.
-      const proposed=notification.notification;
       const target=new URL('/',self.location.origin);
-      if(notification.id)target.searchParams.set('notification',notification.id);
+      if(id)target.searchParams.set('notification',id);
       // Preserve native navigation when replacing a declarative notification.
       await self.registration.showNotification(proposed?.title || notification.title || 'Push', {
         body: proposed?.body || notification.body || '',
         navigate: proposed?.navigate || target.href,
-        tag: notification.id || undefined,
+        tag: id || undefined,
         renotify: false,
         icon: '/icon-192.png',
-        data: { id: notification.id || '' }
+        data: { id }
       });
       // A receipt confirms showNotification() completed.
-      if(notification.id && notification.deviceId && notification.receiptSecret){
-        await recordReceipt({notificationId:notification.id,deviceId:notification.deviceId,receiptSecret:notification.receiptSecret});
+      if(id && deviceId && receiptSecret){
+        await recordReceipt({notificationId:id,deviceId,receiptSecret});
       }
     }finally{
       await Promise.all([badgeRefresh,inboxRefresh]);
