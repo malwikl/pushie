@@ -247,8 +247,6 @@ function setNotificationTab(tab,{focus=false}={}){
     $(name+'Panel').hidden=!selected;
     if(selected && focus)button.focus();
   }
-  $('refreshInbox').hidden=activeNotificationTab!=='received';
-  $('refreshSentNotifications').hidden=activeNotificationTab!=='sent';
   updateNotificationActions();
   (activeNotificationTab==='sent'?sentNotificationList:receivedNotificationList)?.scheduleLayout();
 }
@@ -321,7 +319,6 @@ async function cleanupNotificationList(sent){
   });
   updateNotificationActions();
 }
-$('refreshSentNotifications').addEventListener('click',()=>run($('refreshSentNotifications'),refreshSentNotifications));
 $('cleanupSentNotifications').onclick=()=>cleanupNotificationList(true);
 $('cleanupInboxNotifications').onclick=()=>cleanupNotificationList(false);
 let lastSentNotificationId = null;
@@ -471,7 +468,6 @@ function renderSendTargets(){
  renderTargetDevices();
 }
 $('targetType').addEventListener('change',renderSendTargets);
-$('refreshInbox').addEventListener('click',()=>run($('refreshInbox'),async()=>{window.retryLiveSync?.();await refreshInbox();status(t('Posteingang aktualisiert.'))}));
 $('readAll').addEventListener('click',()=>run($('readAll'),async()=>{
   const list=getNotificationList();
   const filter=list.filter,ids=list.visible().filter(notification=>!notification.readAt).map(notification=>notification.id);

@@ -348,7 +348,7 @@ func (a *application) processOneDelivery(ctx context.Context, id string, now tim
 		return err
 	}
 	job.Attempts++
-	payload, err := jsonNotification(job.Content, job.DeviceID, job.ReceiptSecret, a.cfg.origin)
+	payload, err := jsonNotification(job.Content, job.DeviceID, job.ReceiptSecret, a.cfg.origin, a.db.unreadNotifications(job.UserID))
 	if err != nil {
 		return a.resolveDelivery(id, now, 0, err.Error(), 0)
 	}
@@ -469,7 +469,7 @@ func (a *application) resolveDelivery(id string, now time.Time, code int, detail
 	})
 }
 
-func jsonNotification(n notification, deviceID, receiptSecret, origin string) ([]byte, error) {
+func jsonNotification(n notification, deviceID, receiptSecret, origin string, unread int) ([]byte, error) {
 	// Keep legacy fields during the service-worker rollout. Safari can use the
 	// declarative URL even when no notificationclick event reaches JavaScript.
 	type declarativeNotification struct {
@@ -484,6 +484,7 @@ func jsonNotification(n notification, deviceID, receiptSecret, origin string) ([
 		DeviceID      string                  `json:"deviceId"`
 		ReceiptSecret string                  `json:"receiptSecret"`
 		WebPush       int                     `json:"web_push"`
+		AppBadge      int                     `json:"app_badge"`
 		Declarative   declarativeNotification `json:"notification"`
 	}
 	title := n.Title
@@ -502,6 +503,6 @@ func jsonNotification(n notification, deviceID, receiptSecret, origin string) ([
 		legacy.Body += "…"
 	}
 	return json.Marshal(pushPayload{notification: legacy, DeviceID: deviceID, ReceiptSecret: receiptSecret,
-		WebPush: 8030, Declarative: declarativeNotification{Title: title, Body: n.Body,
+		WebPush: 8030, AppBadge: unread, Declarative: declarativeNotification{Title: title, Body: n.Body,
 			Navigate: target, Tag: n.ID, Data: map[string]string{"id": n.ID}}})
 }

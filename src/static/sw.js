@@ -67,49 +67,54 @@ async function appWindows() {
   }catch(_){return []}
 }
 let badgeRefreshVersion=0;
-async function refreshUnreadBadgesOnPush() {
-  const version=++badgeRefreshVersion;
-  const windows=await appWindows();
-  for(const client of windows){
+async function notifyInboxWindows() {
+  for(const client of await appWindows()){
     try{client.postMessage({type:'inbox-changed'})}catch(_){/* The window may have closed. */}
   }
-  const isVisible=client=>client.visibilityState==='visible';
-  if(windows.some(isVisible) || !self.navigator?.setAppBadge)return;
+}
+const validBadge=count=>Number.isSafeInteger(count) && count>=0;
+async function refreshUnreadBadgeOnPush(fallback) {
+  const version=++badgeRefreshVersion;
+  if(!self.navigator?.setAppBadge)return;
+  let unread=fallback;
   try{
-    // Fetch the current count so retries and delayed pushes cannot add unread items twice.
     const response=await fetch('/api/me/notifications/unread',{credentials:'same-origin',cache:'no-store'});
-    if(!response.ok && response.status!==401)return;
-    const unread=response.status===401?0:(await response.json()).unread;
-    if(!Number.isSafeInteger(unread) || unread<0)return;
-    // A window opened while the count was loading can apply a newer count after reading a notification.
-    const currentWindows=await appWindows();
-    if(version===badgeRefreshVersion && !currentWindows.some(isVisible))await self.navigator.setAppBadge(unread);
-  }catch(_){/* A badge refresh must not interfere with push delivery. */}
+    if(response.status===401)unread=0;
+    else if(response.ok){
+      const current=(await response.json()).unread;
+      if(validBadge(current))unread=current;
+    }else if(response.status!==408 && response.status!==429 && response.status<500)return;
+  }catch(_){/* The push can supply the last known count when the server is unreachable. */}
+  if(version!==badgeRefreshVersion || !validBadge(unread))return;
+  try{await self.navigator.setAppBadge(unread)}catch(_){/* Badging may be unavailable. */}
 }
 self.addEventListener('push', event => {
-  let notification = { title: 'Push', body: 'Neue Mitteilung' };
-  try { if (event.data) notification = event.data.json(); } catch (_) {}
+  let notification = {body:'Neue Mitteilung'};
+  try { if(event.data)notification = event.data.json() || notification; } catch (_) {}
   event.waitUntil((async () => {
-    // The stable notification ID prevents notifications from stacking during retries.
-    const proposed=notification.notification;
-    const target=new URL('/',self.location.origin);
-    if(notification.id)target.searchParams.set('notification',notification.id);
-    // Preserve native navigation when replacing a declarative notification.
-    await self.registration.showNotification(proposed?.title || notification.title || 'Push', {
-      body: proposed?.body || notification.body || '',
-      navigate: proposed?.navigate || target.href,
-      tag: notification.id || undefined,
-      renotify: false,
-      icon: '/icon-192.png',
-      data: { id: notification.id || '' }
-    });
-    const badgeRefresh=refreshUnreadBadgesOnPush();
-    // This confirms execution of showNotification(), NOT that a human has read
-    // it or that the operating system displayed an alert.
-    if(notification.id && notification.deviceId && notification.receiptSecret){
-      await recordReceipt({notificationId:notification.id,deviceId:notification.deviceId,receiptSecret:notification.receiptSecret});
+    const badgeRefresh=refreshUnreadBadgeOnPush(notification.app_badge);
+    const inboxRefresh=notifyInboxWindows();
+    try{
+      // The stable notification ID prevents notifications from stacking during retries.
+      const proposed=notification.notification;
+      const target=new URL('/',self.location.origin);
+      if(notification.id)target.searchParams.set('notification',notification.id);
+      // Preserve native navigation when replacing a declarative notification.
+      await self.registration.showNotification(proposed?.title || notification.title || 'Push', {
+        body: proposed?.body || notification.body || '',
+        navigate: proposed?.navigate || target.href,
+        tag: notification.id || undefined,
+        renotify: false,
+        icon: '/icon-192.png',
+        data: { id: notification.id || '' }
+      });
+      // A receipt confirms showNotification() completed.
+      if(notification.id && notification.deviceId && notification.receiptSecret){
+        await recordReceipt({notificationId:notification.id,deviceId:notification.deviceId,receiptSecret:notification.receiptSecret});
+      }
+    }finally{
+      await Promise.all([badgeRefresh,inboxRefresh]);
     }
-    await badgeRefresh;
   })());
 });
 self.addEventListener('notificationclick', event => {
