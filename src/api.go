@@ -309,6 +309,7 @@ func (a *application) userRoutes(mux *http.ServeMux) {
 			return
 		}
 		in.Name = strings.TrimSpace(in.Name)
+		directApplePush := prefersDirectApplePush(r.UserAgent())
 		var subscription webpush.Subscription
 		if json.Unmarshal(in.Subscription, &subscription) != nil || !validName(in.Name) || !validSubscription(subscription) {
 			failure(w, 400, "Gerätename oder PushSubscription ungültig")
@@ -330,6 +331,7 @@ func (a *application) userRoutes(mux *http.ServeMux) {
 					}
 					device.Subscription = subscription
 					device.Name = in.Name
+					device.DirectApplePush = directApplePush
 					id = device.ID
 					return nil
 				}
@@ -343,7 +345,7 @@ func (a *application) userRoutes(mux *http.ServeMux) {
 			if count >= maxDevicesPerUser {
 				return errors.New("device quota")
 			}
-			d.Devices[id] = &device{ID: id, UserID: u.ID, Name: in.Name, Subscription: subscription, CreatedAt: time.Now().UTC()}
+			d.Devices[id] = &device{ID: id, UserID: u.ID, Name: in.Name, Subscription: subscription, DirectApplePush: directApplePush, CreatedAt: time.Now().UTC()}
 			return nil
 		})
 		if err != nil {

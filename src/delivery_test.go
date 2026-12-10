@@ -110,6 +110,7 @@ func TestDeliveryBadgeUsesCurrentRecipientUnreadCount(t *testing.T) {
 	if err := a.db.update(func(db *database) error {
 		dev := *db.Devices["alex-phone"]
 		dev.ID, dev.UserID = "sam-phone", "sam"
+		dev.DirectApplePush = true
 		db.Devices[dev.ID] = &dev
 		job := *db.Deliveries[alexJob]
 		job.ID, job.DeviceID, job.UserID = "sam-job", dev.ID, dev.UserID
@@ -122,10 +123,11 @@ func TestDeliveryBadgeUsesCurrentRecipientUnreadCount(t *testing.T) {
 	for _, attempt := range []struct {
 		jobID, deviceID string
 		badge, status   int
+		mutable         bool
 	}{
-		{alexJob, "alex-phone", 1, 503},
-		{"sam-job", "sam-phone", 2, 201},
-		{alexJob, "alex-phone", 0, 201},
+		{alexJob, "alex-phone", 1, 503, true},
+		{"sam-job", "sam-phone", 2, 201, false},
+		{alexJob, "alex-phone", 0, 201, true},
 	} {
 		a.pushSend = func(_ context.Context, payload []byte, _ *webpush.Subscription, _ *webpush.Options) (*http.Response, error) {
 			var msg struct {
@@ -138,12 +140,18 @@ func TestDeliveryBadgeUsesCurrentRecipientUnreadCount(t *testing.T) {
 					Data    map[string]string `json:"data"`
 				} `json:"notification"`
 			}
-			if err := json.Unmarshal(payload, &msg); err != nil || msg.DeviceID != attempt.deviceID || msg.Badge == nil || *msg.Badge != attempt.badge || msg.Mutable == nil || !*msg.Mutable {
+			if err := json.Unmarshal(payload, &msg); err != nil || msg.DeviceID != attempt.deviceID || msg.Badge == nil || *msg.Badge != attempt.badge {
 				t.Fatalf("unexpected payload for %s: %s (%v)", attempt.jobID, payload, err)
 			}
-			if msg.Notification.Badge == nil || *msg.Notification.Badge != attempt.badge || !msg.Notification.Mutable ||
-				msg.Notification.Data["id"] != notificationID || msg.Notification.Data["deviceId"] != attempt.deviceID ||
-				msg.Notification.Data["receiptSecret"] == "" {
+			if msg.Notification.Badge == nil || *msg.Notification.Badge != attempt.badge ||
+				msg.Notification.Data["id"] != notificationID || msg.Notification.Mutable != attempt.mutable {
+				t.Fatalf("unexpected Safari push data for %s: %s", attempt.jobID, payload)
+			}
+			if attempt.mutable && (msg.Mutable == nil || !*msg.Mutable ||
+				msg.Notification.Data["deviceId"] != attempt.deviceID || msg.Notification.Data["receiptSecret"] == "") {
+				t.Fatalf("missing service worker data for %s: %s", attempt.jobID, payload)
+			}
+			if !attempt.mutable && (msg.Mutable != nil || len(msg.Notification.Data) != 1) {
 				t.Fatalf("unexpected Safari push data for %s: %s", attempt.jobID, payload)
 			}
 			return &http.Response{StatusCode: attempt.status, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(nil))}, nil
@@ -314,7 +322,7 @@ func TestDeliveryNormalizesVAPIDSubscriber(t *testing.T) {
 }
 
 func TestNotificationNativeNavigation(t *testing.T) {
-	payload, err := jsonNotification(notification{ID: "a/b", Body: "Hello"}, "device", "receipt", "https://push.example.com", 0)
+	payload, err := jsonNotification(notification{ID: "a/b", Body: "Hello"}, "device", "receipt", "https://push.example.com", 0, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +352,7 @@ func TestNotificationNativeNavigation(t *testing.T) {
 
 func TestNativeNotificationPreservesFullBodyWithinPayloadBudget(t *testing.T) {
 	body := strings.Repeat("✅", 660)
-	payload, err := jsonNotification(notification{ID: strings.Repeat("x", 43), Title: "Report", Body: body}, strings.Repeat("d", 43), strings.Repeat("r", 43), "https://push.example.com", maxInboxNotifications)
+	payload, err := jsonNotification(notification{ID: strings.Repeat("x", 43), Title: "Report", Body: body}, strings.Repeat("d", 43), strings.Repeat("r", 43), "https://push.example.com", maxInboxNotifications, true)
 	if err != nil {
 		t.Fatal(err)
 	}
