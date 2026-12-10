@@ -56,8 +56,7 @@ func notificationWithReason(db *database, notification inboxNotification) inboxN
 }
 
 type device struct {
-	LastActivityAt  *time.Time `json:"lastActivityAt,omitempty"`
-	DirectApplePush bool       `json:"directApplePush,omitempty"`
+	LastActivityAt *time.Time `json:"lastActivityAt,omitempty"`
 	// nil follows account subscriptions; an empty list disables topic pushes.
 	// Keep empty lists in JSON so this distinction survives storage and snapshots.
 	Topics       []string             `json:"topics"`

@@ -6,14 +6,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 )
-
-func prefersDirectApplePush(userAgent string) bool {
-	return strings.Contains(userAgent, "iPhone") || strings.Contains(userAgent, "iPad") ||
-		strings.Contains(userAgent, "iPod")
-}
 
 // The challenge is specific to the authenticated session. Diagnostic device IDs
 // and a shared/synced passkey alone cannot establish device possession.
@@ -47,12 +41,11 @@ func (a *application) deviceActivityRoutes(mux *http.ServeMux) {
 			return
 		}
 		challenge := sessionHash(a.sessionToken(r))
-		directApplePush := prefersDirectApplePush(r.UserAgent())
 		now := time.Now().UTC()
 		a.db.mu.RLock()
 		d := a.db.db.Devices[in.DeviceID]
 		valid := validDeviceActivityProof(d, u.ID, challenge, in.Proof)
-		recent := valid && d.DirectApplePush == directApplePush && d.LastActivityAt != nil && now.Sub(*d.LastActivityAt) < time.Minute
+		recent := valid && d.LastActivityAt != nil && now.Sub(*d.LastActivityAt) < time.Minute
 		a.db.mu.RUnlock()
 		if !valid {
 			failure(w, 403, "Gerätezuordnung nicht verifiziert")
@@ -68,7 +61,6 @@ func (a *application) deviceActivityRoutes(mux *http.ServeMux) {
 				if d.LastActivityAt == nil || now.Sub(*d.LastActivityAt) >= time.Minute {
 					d.LastActivityAt = &now
 				}
-				d.DirectApplePush = directApplePush
 				return nil
 			})
 			if errors.Is(err, invalid) {

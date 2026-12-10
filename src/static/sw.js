@@ -78,9 +78,7 @@ async function refreshUnreadBadgeOnPush(fallback) {
   if(!self.navigator?.setAppBadge)return;
   let unread=fallback;
   try{
-    const response=await fetch('/api/me/notifications/unread',{
-      credentials:'same-origin',cache:'no-store',signal:self.AbortSignal?.timeout?.(3000)
-    });
+    const response=await fetch('/api/me/notifications/unread',{credentials:'same-origin',cache:'no-store'});
     if(response.status===401)unread=0;
     else if(response.ok){
       const current=(await response.json()).unread;
@@ -93,35 +91,29 @@ async function refreshUnreadBadgeOnPush(fallback) {
 self.addEventListener('push', event => {
   let notification = {body:'Neue Mitteilung'};
   try { if(event.data)notification = event.data.json() || notification; } catch (_) {}
-  // WebKit can deliver a parsed notification with no raw push data.
-  const proposed=event.notification || notification.notification;
-  const id=proposed?.data?.id || notification.id || proposed?.tag || '';
-  const deviceId=proposed?.data?.deviceId || notification.deviceId;
-  const receiptSecret=proposed?.data?.receiptSecret || notification.receiptSecret;
   event.waitUntil((async () => {
-    // Let open windows reconcile after the worker's write. A window may have
-    // marked a notification read while the worker's count request was pending.
-    const inboxRefresh=refreshUnreadBadgeOnPush(event.appBadge ?? notification.app_badge)
-      .then(notifyInboxWindows);
+    const badgeRefresh=refreshUnreadBadgeOnPush(notification.app_badge);
+    const inboxRefresh=notifyInboxWindows();
     try{
       // The stable notification ID prevents notifications from stacking during retries.
+      const proposed=notification.notification;
       const target=new URL('/',self.location.origin);
-      if(id)target.searchParams.set('notification',id);
+      if(notification.id)target.searchParams.set('notification',notification.id);
       // Preserve native navigation when replacing a declarative notification.
       await self.registration.showNotification(proposed?.title || notification.title || 'Push', {
         body: proposed?.body || notification.body || '',
         navigate: proposed?.navigate || target.href,
-        tag: id || undefined,
+        tag: notification.id || undefined,
         renotify: false,
         icon: '/icon-192.png',
-        data: { id }
+        data: { id: notification.id || '' }
       });
       // A receipt confirms showNotification() completed.
-      if(id && deviceId && receiptSecret){
-        await recordReceipt({notificationId:id,deviceId,receiptSecret});
+      if(notification.id && notification.deviceId && notification.receiptSecret){
+        await recordReceipt({notificationId:notification.id,deviceId:notification.deviceId,receiptSecret:notification.receiptSecret});
       }
     }finally{
-      await inboxRefresh;
+      await Promise.all([badgeRefresh,inboxRefresh]);
     }
   })());
 });

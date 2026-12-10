@@ -64,11 +64,7 @@ func TestDeviceActivityRequiresSessionAndSubscriptionProof(t *testing.T) {
 	if first == nil || time.Since(*first) > time.Minute {
 		t.Fatal("timestamp missing")
 	}
-	r = request(t, h, "POST", "/api/me/device-activity", map[string]string{"deviceId": "phone", "proof": proof}, a.cfg.origin, "", alice,
-		"User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2 like Mac OS X) AppleWebKit/605.1.15")
-	if r.Code != 200 || !a.db.snapshot().Devices["phone"].DirectApplePush {
-		t.Fatal("an existing iPhone subscription did not switch to direct delivery")
-	}
+	request(t, h, "POST", "/api/me/device-activity", map[string]string{"deviceId": "phone", "proof": proof}, a.cfg.origin, "", alice)
 	if !a.db.snapshot().Devices["phone"].LastActivityAt.Equal(*first) {
 		t.Fatal("activity writes not throttled")
 	}
@@ -77,8 +73,8 @@ func TestDeviceActivityRequiresSessionAndSubscriptionProof(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reopened.Close()
-	if saved := reopened.snapshot().Devices["phone"]; !saved.LastActivityAt.Equal(*first) || !saved.DirectApplePush {
-		t.Fatal("device activity and delivery mode not persisted")
+	if !reopened.snapshot().Devices["phone"].LastActivityAt.Equal(*first) {
+		t.Fatal("timestamp not persisted")
 	}
 	profile = request(t, h, "GET", "/api/me", nil, "", "", alice)
 	var result struct {
