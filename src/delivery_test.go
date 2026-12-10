@@ -102,6 +102,57 @@ func TestRetryThenConfirmAndPersist(t *testing.T) {
 		t.Fatalf("status exposure: %d %s", r.Code, r.Body.String())
 	}
 }
+func TestDeliveryBadgeUsesCurrentRecipientUnreadCount(t *testing.T) {
+	a := testApp(t)
+	notificationID, alexJob := seedAndQueue(t, a)
+	addTestUser(t, a, "sam", "user", []string{"backup"})
+	now := time.Now().UTC().Add(time.Second)
+	if err := a.db.update(func(db *database) error {
+		dev := *db.Devices["alex-phone"]
+		dev.ID, dev.UserID = "sam-phone", "sam"
+		db.Devices[dev.ID] = &dev
+		job := *db.Deliveries[alexJob]
+		job.ID, job.DeviceID, job.UserID = "sam-job", dev.ID, dev.UserID
+		db.Deliveries[job.ID] = &job
+		db.Notifications["sam"] = []inboxNotification{{ID: notificationID}, {ID: "older"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, attempt := range []struct {
+		jobID, deviceID string
+		badge, status   int
+	}{
+		{alexJob, "alex-phone", 1, 503},
+		{"sam-job", "sam-phone", 2, 201},
+		{alexJob, "alex-phone", 0, 201},
+	} {
+		a.pushSend = func(_ context.Context, payload []byte, _ *webpush.Subscription, _ *webpush.Options) (*http.Response, error) {
+			var msg struct {
+				DeviceID string `json:"deviceId"`
+				Badge    *int   `json:"app_badge"`
+				Mutable  *bool  `json:"mutable"`
+			}
+			if err := json.Unmarshal(payload, &msg); err != nil || msg.DeviceID != attempt.deviceID || msg.Badge == nil || *msg.Badge != attempt.badge || msg.Mutable != nil {
+				t.Fatalf("unexpected payload for %s: %s (%v)", attempt.jobID, payload, err)
+			}
+			return &http.Response{StatusCode: attempt.status, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(nil))}, nil
+		}
+		if err := a.processOneDelivery(context.Background(), attempt.jobID, now); err != nil {
+			t.Fatal(err)
+		}
+		if attempt.status == 503 {
+			if err := a.db.update(func(db *database) error {
+				db.Notifications["alex"][0].ReadAt = &now
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			now = a.db.snapshot().Deliveries[alexJob].NextAttemptAt
+		}
+	}
+}
+
 func TestAcceptedIsTerminal(t *testing.T) {
 	a := testApp(t)
 	_, id := seedAndQueue(t, a)
@@ -253,7 +304,7 @@ func TestDeliveryNormalizesVAPIDSubscriber(t *testing.T) {
 }
 
 func TestNotificationNativeNavigation(t *testing.T) {
-	payload, err := jsonNotification(notification{ID: "a/b", Body: "Hello"}, "device", "receipt", "https://push.example.com")
+	payload, err := jsonNotification(notification{ID: "a/b", Body: "Hello"}, "device", "receipt", "https://push.example.com", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +334,7 @@ func TestNotificationNativeNavigation(t *testing.T) {
 
 func TestNativeNotificationPreservesFullBodyWithinPayloadBudget(t *testing.T) {
 	body := strings.Repeat("✅", 660)
-	payload, err := jsonNotification(notification{ID: strings.Repeat("x", 43), Title: "Report", Body: body}, strings.Repeat("d", 43), strings.Repeat("r", 43), "https://push.example.com")
+	payload, err := jsonNotification(notification{ID: strings.Repeat("x", 43), Title: "Report", Body: body}, strings.Repeat("d", 43), strings.Repeat("r", 43), "https://push.example.com", maxInboxNotifications)
 	if err != nil {
 		t.Fatal(err)
 	}

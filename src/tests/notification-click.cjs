@@ -49,7 +49,7 @@ test('displaying a push preserves native navigation and browser acknowledgement'
  assert.equal(shown.data.id,'one');assert.equal(ack.body.notificationId,'one');
 });
 
-test('push refreshes app windows and sets the current icon count in the background',async()=>{
+test('push refreshes app windows and sets the current icon count regardless of visibility',async()=>{
  const handlers={},messages=[],counts=[],requests=[];let pending,shown=0,unread=3;
  const app={url:'https://push.example.com/?lang=en',visibilityState:'hidden',postMessage:data=>messages.push(data.type)};
  const other={url:'https://push.example.com/icon.svg',postMessage:()=>messages.push('wrong window')};
@@ -63,17 +63,17 @@ test('push refreshes app windows and sets the current icon count in the backgrou
  async function push(){handlers.push({data:{json:()=>({id:'one'})},waitUntil(task){pending=task}});await pending}
  await push();await push();
  app.visibilityState='visible';await push();
- assert.deepEqual(counts,[3,3]);assert.equal(requests.length,2);
+ assert.deepEqual(counts,[3,3,3]);assert.equal(requests.length,3);
  windows=[];unread=0;await push();
- assert.deepEqual(counts,[3,3,0]);
- assert.deepEqual(requests,Array(3).fill(['/api/me/notifications/unread','same-origin','no-store']));
+ assert.deepEqual(counts,[3,3,3,0]);
+ assert.deepEqual(requests,Array(4).fill(['/api/me/notifications/unread','same-origin','no-store']));
  assert.equal(shown,4);assert.deepEqual(messages,Array(3).fill('inbox-changed'));
 });
 
-test('a delayed background response yields to a newer push or a visible app window',async()=>{
- const handlers={},counts=[],responses=[];let windows=[];
+test('a delayed worker response yields to a newer push',async()=>{
+ const handlers={},counts=[],responses=[];
  vm.runInNewContext(source,{
-  URL,clients:{matchAll:async()=>windows},fetch:()=>new Promise(resolve=>responses.push(resolve)),
+  URL,clients:{matchAll:async()=>[]},fetch:()=>new Promise(resolve=>responses.push(resolve)),
   self:{location:{origin:'https://push.example.com'},navigator:{setAppBadge:async count=>counts.push(count)},
    registration:{showNotification:async()=>{}},addEventListener:(name,fn)=>{handlers[name]=fn}}
  });
@@ -83,10 +83,50 @@ test('a delayed background response yields to a newer push or a visible app wind
  const first=push(),second=push();await flush();
  responses[1](response(2));await second;
  responses[0](response(1));await first;
- const third=push();await flush();
- windows=[{url:'https://push.example.com/',visibilityState:'visible'}];
- responses[2](response(3));await third;
  assert.deepEqual(counts,[2]);
+});
+
+test('badge refresh survives a display failure and holds the push event open',async()=>{
+ const handlers={},counts=[],messages=[];let pending,resolveFetch;
+ vm.runInNewContext(source,{
+  URL,clients:{matchAll:async()=>[{url:'https://push.example.com/',postMessage:data=>messages.push(data.type)}]},
+  fetch:url=>{assert.equal(url,'/api/me/notifications/unread');return new Promise(resolve=>{resolveFetch=resolve})},
+  self:{location:{origin:'https://push.example.com'},navigator:{setAppBadge:async count=>counts.push(count)},
+   registration:{showNotification:async()=>{throw Error('display failed')}},addEventListener:(name,fn)=>{handlers[name]=fn}}
+ });
+ handlers.push({data:{json:()=>({id:'one',deviceId:'device',receiptSecret:'receipt',app_badge:7})},waitUntil(task){pending=task}});
+ assert.equal(typeof resolveFetch,'function');
+ let finished=false;
+ const rejected=assert.rejects(pending,/display failed/).then(()=>{finished=true});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(finished,false);
+ resolveFetch({ok:true,json:async()=>({unread:4})});
+ await rejected;
+ assert.deepEqual(counts,[4]);assert.deepEqual(messages,['inbox-changed']);
+});
+
+test('worker falls back to a valid push badge and clears on unauthorized responses',async()=>{
+ const handlers={},counts=[];let pending,fetchUnread;
+ vm.runInNewContext(source,{
+  URL,clients:{matchAll:async()=>[]},fetch:()=>fetchUnread(),
+  self:{location:{origin:'https://push.example.com'},navigator:{setAppBadge:async count=>counts.push(count)},
+   registration:{showNotification:async()=>{}},addEventListener:(name,fn)=>{handlers[name]=fn}}
+ });
+ async function push(payload,fetcher){
+  fetchUnread=fetcher;
+  handlers.push({data:{json:()=>payload},waitUntil(task){pending=task}});
+  await pending;
+ }
+ const offline=async()=>{throw Error('offline')};
+ const unavailable=async()=>({ok:false,status:503});
+ await push({app_badge:6},offline);
+ await push({app_badge:0},unavailable);
+ for(const invalid of [-1,1.2,'8',null,Number.MAX_SAFE_INTEGER+1]){
+  await push({app_badge:invalid},offline);
+ }
+ await push({id:'legacy'},unavailable);
+ await push({app_badge:9},async()=>({ok:false,status:401}));
+ assert.deepEqual(counts,[6,0,0]);
 });
 
 test('iOS window that refuses navigation still receives the target and is focused',async()=>{

@@ -17,6 +17,7 @@
   <div id="pullRefresh" class="pull-refresh" role="status" aria-live="polite" hidden><span class="pull-refresh-spinner" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span id="pullRefreshLabel" class="pull-refresh-label"></span></div>
   <main class="container">
     <header id="appHeader"><a id="inboxHome" class="brand-home" href="#inboxPanel" aria-label="Zum Posteingang"><img class="mark" src="/icon.svg" alt="" width="36" height="36"><h1>pushie <span id="syncIndicator" class="sync-indicator" role="status" hidden></span></h1></a><span id="headerUnreadBadge" class="count" role="status" aria-label="Ungelesen" title="Ungelesen" hidden></span><div class="header-menu">
+      <button id="openSend" class="icon-button compose-button" type="button" aria-label="Neue Mitteilung" title="Neue Mitteilung" aria-haspopup="dialog" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5H5v15h15v-7M10 15l1-4 8-8 3 3-8 8-4 1Z"/></svg></button>
       <button id="themeToggle" class="icon-button theme-toggle" type="button" aria-label="Dunkelmodus" title="Dunkelmodus" aria-pressed="false"><svg class="theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14A8.5 8.5 0 0 1 10 3.5 8.5 8.5 0 1 0 20.5 14Z"/></svg><svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/></svg></button>
       <button id="menuToggle" class="icon-button" type="button" aria-label="Menü" title="Menü" aria-expanded="false" aria-controls="headerMenu"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
       <nav id="headerMenu" class="menu-popover" aria-label="Menü" hidden>
@@ -60,11 +61,6 @@
         <div id="notificationTabs" class="notification-tabs" role="tablist" aria-label="Mitteilungen">
           <button id="receivedTab" type="button" role="tab" aria-selected="true" aria-controls="receivedPanel" tabindex="0">Empfangen <span id="unreadBadge" class="count" hidden></span></button>
           <button id="sentTab" type="button" role="tab" aria-selected="false" aria-controls="sentPanel" tabindex="-1">Gesendet</button>
-        </div>
-        <div class="notification-toolbar">
-          <button id="openSend" type="button" class="primary" hidden><span aria-hidden="true">＋</span> Neue Mitteilung</button>
-          <button id="refreshInbox" type="button" class="small quiet refresh-control" aria-label="Aktualisieren" title="Aktualisieren"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6.1 7a7 7 0 0 1 11.5-1L20 9M4 15l2.4 3A7 7 0 0 0 17.9 17"/></svg><span class="button-label">Aktualisieren</span></button>
-          <button id="refreshSentNotifications" type="button" class="small quiet refresh-control" aria-label="Aktualisieren" title="Aktualisieren" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6.1 7a7 7 0 0 1 11.5-1L20 9M4 15l2.4 3A7 7 0 0 0 17.9 17"/></svg><span class="button-label">Aktualisieren</span></button>
         </div>
         <div id="receivedPanel" role="tabpanel" aria-labelledby="receivedTab" tabindex="0">
           <div id="receivedFilters" class="notification-filters" role="group" aria-label="Nach Topic filtern"></div>

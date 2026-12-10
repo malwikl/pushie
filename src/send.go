@@ -168,9 +168,9 @@ func (a *application) dispatchNotification(w http.ResponseWriter, r *http.Reques
 	req.notification.ID = id
 	pushContent := req.notification
 	pushContent.LongText = "" // full text is stored in SQLite, not sent through APNs/FCM
-	// Precheck payload size including confirmation token to avoid storing jobs
+	// Precheck payload size including confirmation token and largest inbox badge to avoid storing jobs
 	// that can never be sent by common Web Push services.
-	if sample, err := jsonNotification(pushContent, strings.Repeat("x", 43), strings.Repeat("x", 43), a.cfg.origin); err != nil || len(sample) > 3000 {
+	if sample, err := jsonNotification(pushContent, strings.Repeat("x", 43), strings.Repeat("x", 43), a.cfg.origin, maxInboxNotifications); err != nil || len(sample) > 3000 {
 		failure(w, 413, "Push-Nutzdaten zu groß")
 		return
 	}
