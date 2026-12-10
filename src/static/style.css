@@ -195,6 +195,12 @@ footer { padding-top: 4px; text-align: center; font-size: 11px; color: var(--mut
   summary { align-content: center; }
   input[type="checkbox"], .check-row input, .item input[type="checkbox"], #devicePicker input[type="checkbox"] { min-height: 18px; }
 }
+@media (max-width: 360px) {
+  .notification-toolbar { gap: 4px; }
+  .notification-tabs { gap: 6px; }
+  .notification-tabs [role="tab"] { gap: 4px; font-size: 12px; }
+  .notification-list-actions .icon-button { width: 36px; padding-inline: 5px; }
+}
 /* iOS-style refresh: reveal the spinner in the space opened by the pull. */
 .pull-refresh{position:absolute;top:env(safe-area-inset-top,0px);left:0;right:0;height:var(--pull-offset,0px);display:flex;align-items:center;justify-content:center;color:#8e8e93;pointer-events:none;overflow:hidden;transition:height .3s cubic-bezier(.2,.8,.2,1)}
 .pull-refresh-spinner{position:relative;display:block;width:24px;height:24px;flex-shrink:0;transform:rotate(var(--pull-rotation,0deg))}
