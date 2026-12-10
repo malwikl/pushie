@@ -470,6 +470,12 @@ function renderSendTargets(){
  renderTargetDevices();
 }
 $('targetType').addEventListener('change',renderSendTargets);
+$('refreshNotificationList').addEventListener('click',()=>run($('refreshNotificationList'),async()=>{
+  if(activeNotificationTab==='sent'){await refreshSentNotifications();return}
+  window.retryLiveSync?.();
+  await refreshInbox();
+  status(t('Posteingang aktualisiert.'));
+}));
 $('readAll').addEventListener('click',()=>run($('readAll'),async()=>{
   const list=getNotificationList();
   const filter=list.filter,ids=list.visible().filter(notification=>!notification.readAt).map(notification=>notification.id);

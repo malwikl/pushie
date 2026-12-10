@@ -237,6 +237,7 @@ const translations = {
   "Vollständige Mitteilung anzeigen": "Show full notification",
   "Gelesen": "Read",
   "Löschen": "Delete",
+  "Posteingang aktualisiert.": "Inbox refreshed.",
   "Alle Mitteilungen als gelesen markiert.": "All notifications marked as read.",
   "Name und einmaligen Einrichtungscode eingeben": "Enter your name and one-time setup code",
   "Administrator mit Passkey eingerichtet.": "Administrator created with a passkey.",
