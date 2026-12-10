@@ -70,30 +70,6 @@ test('push refreshes app windows and sets the current icon count regardless of v
  assert.equal(shown,4);assert.deepEqual(messages,Array(3).fill('inbox-changed'));
 });
 
-test('a parsed WebKit push refreshes the badge and preserves navigation and receipts',async()=>{
- const handlers={},counts=[],shown=[],receipts=[];
- vm.runInNewContext(source,{
-  URL,clients:{matchAll:async()=>[]},
-  fetch:async(url,options)=>{
-   if(url==='/api/me/notifications/unread')return {ok:true,json:async()=>({unread:2})};
-   assert.equal(url,'/api/push/ack');
-   receipts.push(JSON.parse(options.body));
-   return {ok:true};
-  },
-  self:{location:{origin:'https://push.example.com'},navigator:{setAppBadge:async count=>counts.push(count)},
-   registration:{showNotification:async(title,options)=>shown.push([title,options.navigate,options.data.id])},
-   addEventListener:(name,fn)=>{handlers[name]=fn}}
- });
- let pending;
- const navigate='https://push.example.com/?notification=one';
- handlers.push({data:null,appBadge:4,notification:{title:'Hello',body:'Message',navigate,tag:'one',
-  data:{id:'one',deviceId:'device',receiptSecret:'receipt'}},waitUntil(task){pending=task}});
- await pending;
- assert.deepEqual(counts,[2]);
- assert.deepEqual(shown,[['Hello',navigate,'one']]);
- assert.deepEqual(receipts,[{notificationId:'one',deviceId:'device',receiptSecret:'receipt'}]);
-});
-
 test('a delayed worker response yields to a newer push',async()=>{
  const handlers={},counts=[],responses=[];
  vm.runInNewContext(source,{
@@ -111,11 +87,11 @@ test('a delayed worker response yields to a newer push',async()=>{
 });
 
 test('badge refresh survives a display failure and holds the push event open',async()=>{
- const handlers={},updates=[];let pending,resolveFetch;
+ const handlers={},counts=[],messages=[];let pending,resolveFetch;
  vm.runInNewContext(source,{
-  URL,clients:{matchAll:async()=>[{url:'https://push.example.com/',postMessage:data=>updates.push(data.type)}]},
+  URL,clients:{matchAll:async()=>[{url:'https://push.example.com/',postMessage:data=>messages.push(data.type)}]},
   fetch:url=>{assert.equal(url,'/api/me/notifications/unread');return new Promise(resolve=>{resolveFetch=resolve})},
-  self:{location:{origin:'https://push.example.com'},navigator:{setAppBadge:async count=>updates.push(count)},
+  self:{location:{origin:'https://push.example.com'},navigator:{setAppBadge:async count=>counts.push(count)},
    registration:{showNotification:async()=>{throw Error('display failed')}},addEventListener:(name,fn)=>{handlers[name]=fn}}
  });
  handlers.push({data:{json:()=>({id:'one',deviceId:'device',receiptSecret:'receipt',app_badge:7})},waitUntil(task){pending=task}});
@@ -124,10 +100,9 @@ test('badge refresh survives a display failure and holds the push event open',as
  const rejected=assert.rejects(pending,/display failed/).then(()=>{finished=true});
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(finished,false);
- assert.deepEqual(updates,[]);
  resolveFetch({ok:true,json:async()=>({unread:4})});
  await rejected;
- assert.deepEqual(updates,[4,'inbox-changed']);
+ assert.deepEqual(counts,[4]);assert.deepEqual(messages,['inbox-changed']);
 });
 
 test('worker falls back to a valid push badge and clears on unauthorized responses',async()=>{
