@@ -78,7 +78,9 @@ async function refreshUnreadBadgeOnPush(fallback) {
   if(!self.navigator?.setAppBadge)return;
   let unread=fallback;
   try{
-    const response=await fetch('/api/me/notifications/unread',{credentials:'same-origin',cache:'no-store'});
+    const response=await fetch('/api/me/notifications/unread',{
+      credentials:'same-origin',cache:'no-store',signal:self.AbortSignal?.timeout?.(3000)
+    });
     if(response.status===401)unread=0;
     else if(response.ok){
       const current=(await response.json()).unread;
@@ -97,8 +99,10 @@ self.addEventListener('push', event => {
   const deviceId=proposed?.data?.deviceId || notification.deviceId;
   const receiptSecret=proposed?.data?.receiptSecret || notification.receiptSecret;
   event.waitUntil((async () => {
-    const badgeRefresh=refreshUnreadBadgeOnPush(event.appBadge ?? notification.app_badge);
-    const inboxRefresh=notifyInboxWindows();
+    // Let open windows reconcile after the worker's write. A window may have
+    // marked a notification read while the worker's count request was pending.
+    const inboxRefresh=refreshUnreadBadgeOnPush(event.appBadge ?? notification.app_badge)
+      .then(notifyInboxWindows);
     try{
       // The stable notification ID prevents notifications from stacking during retries.
       const target=new URL('/',self.location.origin);
@@ -117,7 +121,7 @@ self.addEventListener('push', event => {
         await recordReceipt({notificationId:id,deviceId,receiptSecret});
       }
     }finally{
-      await Promise.all([badgeRefresh,inboxRefresh]);
+      await inboxRefresh;
     }
   })());
 });
