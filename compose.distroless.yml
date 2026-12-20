@@ -1,0 +1,38 @@
+services:
+  push:
+    image: pushie:distroless-local
+    build:
+      context: .
+      dockerfile: Dockerfile.distroless
+    user: "${PUID:-1000}:${PGID:-1000}"
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    env_file: .env
+    environment:
+      ADDR: ":8099"
+      HOME: "${APP_DATA_DIR-/data}"
+      DB_PATH: "${APP_DATA_DIR-/data}/webpush.sqlite"
+      TZ: "${TZ-UTC}"
+      APP_DATA_DIR: "${APP_DATA_DIR-/data}"
+      APP_CONFIG_DIR: "${APP_CONFIG_DIR-/config}"
+    container_name: pushie
+    ports:
+      - "8099:8099"
+    volumes:
+      - type: bind
+        source: ./shared-data
+        target: "${APP_DATA_DIR-/data}"
+        bind:
+          create_host_path: false
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck", "http://127.0.0.1:8099/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
