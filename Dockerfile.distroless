@@ -1,0 +1,26 @@
+# syntax=docker/dockerfile:1
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS builder
+RUN apk upgrade --no-cache
+WORKDIR /src
+COPY src/go.mod src/go.sum ./
+RUN go mod download
+COPY src/ ./
+COPY scripts/collect-go-licenses.sh /usr/local/bin/
+ARG TARGETOS
+ARG TARGETARCH
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    sh /usr/local/bin/collect-go-licenses.sh /licenses .
+RUN build_version=$(go run ./cmd/buildversion) && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -mod=readonly -trimpath -tags timetzdata,distroless -ldflags="-s -w -X main.buildVersion=$build_version" -o /pushie .
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -mod=readonly -trimpath -ldflags="-s -w" -o /healthcheck ./cmd/healthcheck
+RUN install -d -m 0750 -o 1000 -g 1000 /out/data
+
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+COPY --from=builder --chown=1000:1000 /out/ /
+COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/pushie/
+COPY --from=builder /licenses/ /usr/share/doc/pushie/licenses/
+COPY --from=builder --chmod=0555 /pushie /usr/local/bin/pushie
+COPY --from=builder --chmod=0555 /healthcheck /usr/local/bin/healthcheck
+ENV ADDR=:8099 APP_DATA_DIR=/data APP_CONFIG_DIR=/config HOME=/data DB_PATH=/data/webpush.sqlite TZ=UTC
+EXPOSE 8099
+USER 1000:1000
+ENTRYPOINT ["/usr/local/bin/pushie"]
