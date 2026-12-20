@@ -1,0 +1,59 @@
+name: Distroless candidate
+
+on:
+  pull_request:
+    paths:
+      - Dockerfile.distroless
+      - compose.distroless.yml
+      - .github/workflows/distroless.yml
+      - scripts/test-distroless.sh
+      - 'src/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: src
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: src/go.sum
+      - run: go test -tags distroless ./...
+      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+      - run: govulncheck -scan module
+
+  runtime:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: bash scripts/test-distroless.sh
+      - uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6
+        id: grype
+        with:
+          grype-version: v0.122.1
+      - name: Scan and gate the exact local image
+        env:
+          GRYPE: ${{ steps.grype.outputs.cmd }}
+        run: |
+          "$GRYPE" docker:pushie:distroless-local -o json > grype-distroless.json
+          bash scripts/check-image-vulnerabilities.sh grype-distroless.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: grype-distroless-${{ matrix.runner }}
+          path: grype-distroless.json
