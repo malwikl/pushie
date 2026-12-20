@@ -16,7 +16,7 @@ cleanup() {
 trap cleanup EXIT
 mkdir shared-data
 sudo chown 1000:1000 shared-data
-chmod 0750 shared-data
+sudo chmod 0750 shared-data
 export PUID=1000 PGID=1000
 touch .env
 "${compose[@]}" build --pull
@@ -29,12 +29,12 @@ image=pushie:distroless-local
 } > .env
 "${compose[@]}" up --no-build --wait --wait-timeout 60
 "${compose[@]}" exec -T push /usr/local/bin/healthcheck http://127.0.0.1:8099/healthz
-test -s shared-data/webpush.sqlite
-[[ $(stat -c '%u:%g:%a' shared-data/webpush.sqlite) == 1000:1000:600 ]]
-inode=$(stat -c '%i' shared-data/webpush.sqlite)
+sudo test -s shared-data/webpush.sqlite
+[[ $(sudo stat -c '%u:%g:%a' shared-data/webpush.sqlite) == 1000:1000:600 ]]
+inode=$(sudo stat -c '%i' shared-data/webpush.sqlite)
 "${compose[@]}" down
 "${compose[@]}" up --no-build --wait --wait-timeout 60
-[[ $(stat -c '%i' shared-data/webpush.sqlite) == "$inode" ]]
+[[ $(sudo stat -c '%i' shared-data/webpush.sqlite) == "$inode" ]]
 if docker run --rm --entrypoint /bin/sh "$image" -c true; then
   echo 'Unexpected shell in runtime image' >&2
   exit 1
