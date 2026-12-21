@@ -262,6 +262,8 @@ jobs:
           file: Dockerfile
           platforms: linux/amd64,linux/arm64
           pull: true
+          # The pinned base can stay unchanged while Alpine publishes security fixes.
+          no-cache-filters: runtime,alpine-sources
           sbom: true
           provenance: mode=max
           outputs: type=oci,dest=${{ runner.temp }}/release-image,tar=false
