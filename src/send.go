@@ -227,7 +227,7 @@ func (a *application) dispatchNotification(w http.ResponseWriter, r *http.Reques
 			for _, u := range db.Users {
 				if hasString(u.Topics, req.Topic) {
 					targets[u.ID] = true
-					if until, exists := u.TopicMutes[req.Topic]; exists && !until.After(now) {
+					if until, exists := u.TopicMutes[req.Topic]; exists && !topicMuteActive(until, now) {
 						delete(u.TopicMutes, req.Topic)
 					}
 				}
