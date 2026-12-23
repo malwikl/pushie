@@ -8,9 +8,10 @@ import (
 )
 
 func TestBuildVersionMatchesHTMLAssetsAndAPI(t *testing.T) {
-	previous := buildVersion
+	previousBuild, previousRelease := buildVersion, releaseVersion
 	buildVersion = "20261108194830123456"
-	t.Cleanup(func() { buildVersion = previous })
+	releaseVersion = "v1.5.0"
+	t.Cleanup(func() { buildVersion, releaseVersion = previousBuild, previousRelease })
 	h := testApp(t).routes()
 	for _, path := range []string{"/", "/?notification=one&_build=old", "/index.html", "/admin"} {
 		w := httptest.NewRecorder()
@@ -18,6 +19,9 @@ func TestBuildVersionMatchesHTMLAssetsAndAPI(t *testing.T) {
 		body := w.Body.String()
 		if w.Code != 200 || strings.Contains(body, "__PUSHIE_VERSION__") || !strings.Contains(body, `content="`+buildVersion+`"`) || !strings.Contains(body, "/app.js?v="+buildVersion) {
 			t.Fatalf("%s: incorrect versioned page: %d", path, w.Code)
+		}
+		if !strings.Contains(body, `id="appVersion">v1.5.0</span>`) || strings.Contains(body, "__PUSHIE_RELEASE__") {
+			t.Fatalf("missing release version in %s footer", path)
 		}
 		if w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("X-App-Version") != buildVersion {
 			t.Fatal(w.Header())

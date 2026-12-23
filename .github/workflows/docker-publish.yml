@@ -260,6 +260,7 @@ jobs:
         with:
           context: .
           file: Dockerfile
+          build-args: PUSHIE_RELEASE=v${{ needs.validate.outputs.version }}
           platforms: linux/amd64,linux/arm64
           pull: true
           # The pinned base can stay unchanged while Alpine publishes security fixes.

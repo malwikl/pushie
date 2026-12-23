@@ -10,7 +10,8 @@ ARG TARGETOS
 ARG TARGETARCH
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     sh /usr/local/bin/collect-go-licenses.sh /licenses .
-RUN build_version=$(go run ./cmd/buildversion) && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -mod=readonly -trimpath -tags timetzdata -ldflags="-s -w -X main.buildVersion=$build_version" -o /pushie .
+ARG PUSHIE_RELEASE=dev
+RUN build_version=$(go run ./cmd/buildversion) && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -mod=readonly -trimpath -tags timetzdata -ldflags="-s -w -X main.buildVersion=$build_version -X main.releaseVersion=$PUSHIE_RELEASE" -o /pushie .
 FROM ghcr.io/linuxserver/baseimage-alpine:3.24@sha256:9422d2bfe642ec27ee974bf58add50e4b3b9b5d15eeb41af0844e3cbc3e8f3e3 AS runtime
 RUN apk upgrade --no-cache \
     && mkdir -p /data
