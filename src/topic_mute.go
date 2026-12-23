@@ -9,14 +9,30 @@ import (
 )
 
 func (u *user) topicMuted(name string, now time.Time) bool {
-	return u != nil && name != "" && u.TopicMutes[name].After(now)
+	if u == nil || name == "" {
+		return false
+	}
+	until, exists := u.TopicMutes[name]
+	return exists && topicMuteActive(until, now)
 }
 
-func (u *user) activeTopicMutes(now time.Time) map[string]time.Time {
-	active := make(map[string]time.Time)
+// A present entry with a zero timestamp stays muted until explicitly removed.
+func topicMuteActive(until, now time.Time) bool {
+	return until.IsZero() || until.After(now)
+}
+
+func topicMuteValue(until time.Time) string {
+	if until.IsZero() {
+		return "forever"
+	}
+	return until.Format(time.RFC3339Nano)
+}
+
+func (u *user) activeTopicMutes(now time.Time) map[string]string {
+	active := make(map[string]string)
 	for name, until := range u.TopicMutes {
-		if until.After(now) {
-			active[name] = until
+		if topicMuteActive(until, now) {
+			active[name] = topicMuteValue(until)
 		}
 	}
 	return active
@@ -24,7 +40,7 @@ func (u *user) activeTopicMutes(now time.Time) map[string]time.Time {
 
 func topicMuteUntil(now time.Time, duration, zone string) (time.Time, error) {
 	switch duration {
-	case "unmute":
+	case "unmute", "forever":
 		return time.Time{}, nil
 	case "15m":
 		return now.Add(15 * time.Minute), nil
@@ -63,7 +79,7 @@ func (a *application) updateTopicMute(w http.ResponseWriter, r *http.Request, u 
 	}
 	missingTopic := errors.New("missing topic subscription")
 	invalidDuration := errors.New("invalid mute duration")
-	var mutedUntil *time.Time
+	var mutedUntil *string
 	err := a.db.update(func(db *database) error {
 		account := db.Users[u.ID]
 		if account == nil || db.Topics[name] == nil || !hasString(account.Topics, name) {
@@ -74,8 +90,8 @@ func (a *application) updateTopicMute(w http.ResponseWriter, r *http.Request, u 
 		if err != nil {
 			return invalidDuration
 		}
-		maps.DeleteFunc(account.TopicMutes, func(_ string, expires time.Time) bool { return !expires.After(now) })
-		if until.IsZero() {
+		maps.DeleteFunc(account.TopicMutes, func(_ string, expires time.Time) bool { return !topicMuteActive(expires, now) })
+		if req.Duration == "unmute" {
 			delete(account.TopicMutes, name)
 			return nil
 		}
@@ -83,7 +99,8 @@ func (a *application) updateTopicMute(w http.ResponseWriter, r *http.Request, u 
 			account.TopicMutes = make(map[string]time.Time)
 		}
 		account.TopicMutes[name] = until
-		mutedUntil = &until
+		value := topicMuteValue(until)
+		mutedUntil = &value
 		for _, job := range db.Deliveries {
 			if job.UserID == u.ID && job.Content.Topic == name && (job.Status == "pending" || job.Status == "retry") {
 				muteDelivery(job)
@@ -97,7 +114,7 @@ func (a *application) updateTopicMute(w http.ResponseWriter, r *http.Request, u 
 	case invalidDuration:
 		failure(w, 400, "Ungültige Stummschaltung")
 	case nil:
-		reply(w, 200, map[string]*time.Time{"mutedUntil": mutedUntil})
+		reply(w, 200, map[string]*string{"mutedUntil": mutedUntil})
 	default:
 		failure(w, 500, "Speichern fehlgeschlagen")
 	}

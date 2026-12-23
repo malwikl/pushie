@@ -72,6 +72,8 @@ const translations = {
  "Push für Topic stummschalten": "Mute pushes for topic",
  "Stummschalten": "Mute pushes",
  "Stumm bis {time}": "Muted until {time}",
+ "Stumm bis zur Aufhebung": "Muted until unmuted",
+ "Bis zur Aufhebung": "Until unmuted",
  "15 Minuten": "15 minutes",
  "30 Minuten": "30 minutes",
  "60 Minuten": "60 minutes",

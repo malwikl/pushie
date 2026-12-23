@@ -67,14 +67,14 @@ func TestTopicMuteKeepsInboxAndIsolatesAccounts(t *testing.T) {
 		}
 	}
 
-	setMute("15m")
+	setMute("forever")
 	opened, err := openStore(a.db.path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	persisted := opened.snapshot()
 	opened.Close()
-	if !persisted.Users["alice"].topicMuted("backup", time.Now()) {
+	if !persisted.Users["alice"].topicMuted("backup", time.Now().AddDate(100, 0, 0)) {
 		t.Fatal("mute was not persisted")
 	}
 	for _, d := range deliveryViews(persisted, previous, "") {
@@ -82,12 +82,12 @@ func TestTopicMuteKeepsInboxAndIsolatesAccounts(t *testing.T) {
 			t.Fatalf("incorrect state for existing delivery: %+v", d)
 		}
 	}
-	for _, cookie := range []string{alice, bob} {
+	for cookie, want := range map[string]string{alice: "forever", bob: ""} {
 		profile := request(t, h, "GET", "/api/me", nil, "", "", cookie)
 		var view struct {
-			TopicMutes map[string]time.Time `json:"topicMutes"`
+			TopicMutes map[string]string `json:"topicMutes"`
 		}
-		if profile.Code != 200 || json.Unmarshal(profile.Body.Bytes(), &view) != nil || view.TopicMutes["backup"].After(time.Now()) != (cookie == alice) {
+		if profile.Code != 200 || json.Unmarshal(profile.Body.Bytes(), &view) != nil || view.TopicMutes["backup"] != want {
 			t.Fatalf("incorrect profile mute state: %d %s", profile.Code, profile.Body.String())
 		}
 	}
@@ -103,6 +103,15 @@ func TestTopicMuteKeepsInboxAndIsolatesAccounts(t *testing.T) {
 	send("userId", "alice", 4, 1)
 
 	setMute("unmute")
+	opened, err = openStore(a.db.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	persisted = opened.snapshot()
+	opened.Close()
+	if _, exists := persisted.Users["alice"].TopicMutes["backup"]; exists {
+		t.Fatal("unmute was not persisted")
+	}
 	send("topic", "backup", 3, 2)
 	setMute("4h")
 	if err := a.db.update(func(db *database) error {

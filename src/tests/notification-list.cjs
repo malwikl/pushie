@@ -20,7 +20,7 @@ function fixture({sent=false,manualRead=false,notifications,subscriptions}={}){
  vm.runInContext(source,context);
  const renderer=new context.window.PushieNotifications.NotificationList({list,filters,sent,getProfile:()=>profile,translate:x=>x,formatDate:x=>x,
   onRead:async notification=>{reads.push(notification.id);notification.readAt='now';renderer.update(renderer.notifications)},onDelete:notification=>deletes.push(notification.id),
-  onMute:async (topic,duration)=>{mutes.push([topic,duration]);profile.topicMutes=duration==='unmute'?{}:{[topic]:new Date(Date.now()+900000).toISOString()}}});
+  onMute:async (topic,duration)=>{mutes.push([topic,duration]);profile.topicMutes=duration==='unmute'?{}:{[topic]:duration==='forever'?'forever':new Date(Date.now()+900000).toISOString()}}});
  renderer.update(notifications||[{id:'one',title:'Alert',body:'Details',longText:'Full text',topic:'backup',createdAt:'2026-11-15'}]);
  return {list,filters,reads,deletes,renderer,profile,context,mutes,timers};
 }
@@ -74,7 +74,7 @@ test('a subscribed topic pill keeps its filter label and has a bell that opens m
  assert.equal(bell().tagName,'BUTTON');
  assert.equal(bell().attributes.popovertarget,options().id);
  assert.equal(options().attributes.popover,'auto');
- assert.deepEqual(options().children.map(option=>option.textContent),['15 Minuten','30 Minuten','60 Minuten','4 Stunden','Bis morgen']);
+ assert.deepEqual(options().children.map(option=>option.textContent),['15 Minuten','30 Minuten','60 Minuten','4 Stunden','Bis morgen','Bis zur Aufhebung']);
  await options().children[0].onclick();
  assert.match(options().children[0].textContent,/^Stumm bis /);
  assert.equal(bell().className,'topic-mute is-muted');
@@ -88,6 +88,18 @@ test('a subscribed topic pill keeps its filter label and has a bell that opens m
  assert.equal(f.list.children.length,1);
  assert.equal(fixture({sent:true,subscriptions:['backup']}).filters.querySelector('.topic-mute'),null);
 });
+test('a topic can be muted until unmuted without an expiry timer',async()=>{
+ const f=fixture({subscriptions:['backup']});
+ const options=()=>f.filters.querySelector('.topic-mute-options');
+ const bell=()=>f.filters.querySelector('.topic-mute');
+ await options().children.find(option=>option.textContent==='Bis zur Aufhebung').onclick();
+ assert.equal(options().children[0].textContent,'Stumm bis zur Aufhebung');
+ assert.equal(bell().className,'topic-mute is-muted');
+ assert.equal(f.timers.size,0);
+ await options().children[1].onclick();
+ assert.equal(bell().className,'topic-mute');
+ assert.deepEqual(f.mutes,[['backup','forever'],['backup','unmute']]);
+});
 test('the bell clears the muted state when the topic mute expires',async()=>{
  const f=fixture({subscriptions:['backup']});
  const bell=()=>f.filters.querySelector('.topic-mute');
@@ -97,7 +109,7 @@ test('the bell clears the muted state when the topic mute expires',async()=>{
  f.context.Date=class extends Date { static now(){return Date.parse(f.profile.topicMutes.backup)} };
  f.timers.values().next().value();
  assert.equal(bell().className,'topic-mute');
- assert.equal(f.filters.querySelector('.topic-mute-options').children.length,5);
+ assert.equal(f.filters.querySelector('.topic-mute-options').children.length,6);
  assert.deepEqual(f.mutes,[['backup','15m']]);
 });
 test('notification titles and bodies are plain text and clearing removes content, selections and expansions',()=>{

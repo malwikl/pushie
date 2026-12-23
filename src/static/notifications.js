@@ -48,26 +48,27 @@
           this.filters.append(button);continue;
         }
         const group=document.createElement('div');group.className='notification-topic-filter';
-        const expires=Date.parse(profile.topicMutes?.[topic]),muted=expires>now;
-        if(muted)nextExpiry=Math.min(nextExpiry,expires);
-        const {control,options}=this.muteControl(topic,muted?expires:null);
+        const mute=profile.topicMutes?.[topic],expires=Date.parse(mute);
+        if(expires>now)nextExpiry=Math.min(nextExpiry,expires);
+        const {control,options}=this.muteControl(topic,mute==='forever'?mute:expires>now?expires:null);
         if(topic===focusedTopic)focusedControl=control;
         group.append(button,control,options);this.filters.append(group);
       }
       focusedControl?.focus();
       if(Number.isFinite(nextExpiry))this.muteTimer=setTimeout(()=>this.renderFilters(),nextExpiry-now);
     }
-    muteControl(topic,expires){
+    muteControl(topic,mute){
       const t=this.translate,control=document.createElement('button'),options=document.createElement('div');
-      const current=expires?t('Stumm bis {time}').replace('{time}',this.formatMuteUntil(expires)):t('Stummschalten');
-      control.type='button';control.className=expires?'topic-mute is-muted':'topic-mute';
+      const current=mute==='forever'?t('Stumm bis zur Aufhebung')
+        :mute?t('Stumm bis {time}').replace('{time}',this.formatMuteUntil(mute)):t('Stummschalten');
+      control.type='button';control.className=mute?'topic-mute is-muted':'topic-mute';
       control.disabled=this.savingMutes.has(topic);
       control.title=current;
       control.setAttribute('data-topic-mute',topic);
-      control.setAttribute('aria-label',expires?`${topic}, ${current}`:`${t('Push für Topic stummschalten')} ${topic}`);
+      control.setAttribute('aria-label',mute?`${topic}, ${current}`:`${t('Push für Topic stummschalten')} ${topic}`);
       const svgNS='http://www.w3.org/2000/svg',bell=document.createElementNS(svgNS,'svg'),path=document.createElementNS(svgNS,'path');
       bell.setAttribute('viewBox','0 0 24 24');bell.setAttribute('aria-hidden','true');
-      path.setAttribute('d',expires
+      path.setAttribute('d',mute
         ?'M3 3l18 18M9.1 3.7A6 6 0 0 1 18 9c0 2 .37 3.55 1 4.8M6.26 6.26A6 6 0 0 0 6 9c0 5-3 6-3 8h14m-7 3a2 2 0 0 0 4 0'
         :'M18 9a6 6 0 0 0-12 0c0 5-3 6-3 8h18c0-2-3-3-3-8ZM10 20a2 2 0 0 0 4 0');
       bell.append(path);control.append(bell);
@@ -85,8 +86,8 @@
         options.style.bottom=openAbove?`${window.innerHeight-rect.top+4}px`:'auto';
         options.style.maxHeight=`${Math.max(0,(openAbove?above:below)-12)}px`;
       });
-      const choices=[['15m','15 Minuten'],['30m','30 Minuten'],['60m','60 Minuten'],['4h','4 Stunden'],['tomorrow','Bis morgen']];
-      if(expires){
+      const choices=[['15m','15 Minuten'],['30m','30 Minuten'],['60m','60 Minuten'],['4h','4 Stunden'],['tomorrow','Bis morgen'],['forever','Bis zur Aufhebung']];
+      if(mute){
         const status=document.createElement('p');status.textContent=current;options.append(status);
         choices.unshift(['unmute','Stummschaltung aufheben']);
       }
