@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run in an Alpine build stage with git, curl, and abuild installed.
+# Run in an Alpine build stage with git and abuild installed.
 set -eu
 database=$1
 destination=$2
@@ -56,16 +56,13 @@ while read -r origin commit; do
     tar -xf "$work/package.tar" -C "$work/recipes/$origin-$commit"
     (
         cd "$work/recipes/$origin-$commit/$recipe"
-        if [ "$origin" = apk-tools ]; then
-            # GitLab may block abuild's wget request for this archive.
-            # Preload the same recipe source with curl and let abuild check its hash.
-            archive_url=$(set +u; . ./APKBUILD; printf '%s\n' "$source" | tr ' ' '\n' |
-                sed -n 's|^\(https://gitlab.alpinelinux.org/alpine/apk-tools/-/archive/.*\.tar\.gz\)$|\1|p')
-            if [ -n "$archive_url" ] && curl --fail --silent --show-error --location \
-                --retry 3 --max-time 60 --output "$work/apk-tools.tar.gz" "$archive_url?download=1"; then
-                mv "$work/apk-tools.tar.gz" "$package/distfiles/${archive_url##*/}"
+        # Seed matching source files from the local mirror. abuild verifies their checksums.
+        for archive in /usr/local/share/alpine-distfiles/"$origin"-*.tar.gz; do
+            [ -f "$archive" ] || continue
+            if awk -v file="${archive##*/}" '$2 == file { found = 1 } END { exit !found }' APKBUILD; then
+                cp "$archive" "$package/distfiles/"
             fi
-        fi
+        done
         abuild -F -s "$package/distfiles" verify
     )
     if [ "$origin" = openssl ]; then

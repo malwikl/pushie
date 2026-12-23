@@ -18,9 +18,10 @@ RUN apk upgrade --no-cache \
 
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS alpine-sources
 RUN apk upgrade --no-cache \
-    && apk add --no-cache abuild curl git
+    && apk add --no-cache abuild git
 COPY --from=runtime /lib/apk/db/installed /tmp/runtime-packages
 COPY scripts/collect-alpine-sources.sh /usr/local/bin/
+COPY scripts/alpine-distfiles/ /usr/local/share/alpine-distfiles/
 RUN sh /usr/local/bin/collect-alpine-sources.sh /tmp/runtime-packages /alpine-sources
 
 FROM runtime
