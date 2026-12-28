@@ -56,6 +56,13 @@ while read -r origin commit; do
     tar -xf "$work/package.tar" -C "$work/recipes/$origin-$commit"
     (
         cd "$work/recipes/$origin-$commit/$recipe"
+        # Seed matching source files from the local mirror. abuild verifies their checksums.
+        for archive in /usr/local/share/alpine-distfiles/"$origin"-*.tar.gz; do
+            [ -f "$archive" ] || continue
+            if awk -v file="${archive##*/}" '$2 == file { found = 1 } END { exit !found }' APKBUILD; then
+                cp "$archive" "$package/distfiles/"
+            fi
+        done
         abuild -F -s "$package/distfiles" verify
     )
     if [ "$origin" = openssl ]; then

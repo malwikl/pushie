@@ -21,6 +21,7 @@ RUN apk upgrade --no-cache \
     && apk add --no-cache abuild git
 COPY --from=runtime /lib/apk/db/installed /tmp/runtime-packages
 COPY scripts/collect-alpine-sources.sh /usr/local/bin/
+COPY scripts/alpine-distfiles/ /usr/local/share/alpine-distfiles/
 RUN sh /usr/local/bin/collect-alpine-sources.sh /tmp/runtime-packages /alpine-sources
 
 FROM runtime
